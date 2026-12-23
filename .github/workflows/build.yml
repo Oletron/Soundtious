@@ -70,7 +70,7 @@ jobs:
           
       - name: Build APK
         run: |
-          (yes || true) | flet build apk --split-per-abi
+          printf "y\ny\n" | flet build apk --split-per-abi || true
           
       - name: Upload APK
         uses: actions/upload-artifact@v4
