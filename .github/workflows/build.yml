@@ -30,7 +30,37 @@ jobs:
           
       - name: Install dependencies
         run: |
-          pip install flet flet_audio certifi
+          pip install flet flet_audio certifi Pillow mutagen requests
+          
+      - name: Fix pyproject.toml
+        run: |
+          cat > pyproject.toml << 'EOF'
+          [project]
+          name = "soundcious"
+          version = "0.1.0"
+          description = "Local music player"
+          requires-python = ">=3.10"
+          dependencies = [
+              "flet>=1.1.4",
+              "flet_audio",
+              "certifi",
+              "Pillow",
+              "mutagen",
+              "requests",
+          ]
+          
+          [tool.flet.android]
+          min_sdk_version = 26
+          
+          [tool.flet.android.permission]
+          "android.permission.READ_MEDIA_AUDIO" = true
+          "android.permission.READ_EXTERNAL_STORAGE" = true
+          "android.permission.WRITE_EXTERNAL_STORAGE" = true
+          "android.permission.WAKE_LOCK" = true
+          "android.permission.FOREGROUND_SERVICE" = true
+          "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" = true
+          "android.permission.POST_NOTIFICATIONS" = true
+          EOF
           
       - name: Accept Android licenses
         run: |
