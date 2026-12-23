@@ -1,0 +1,7 @@
+site_name: FletAudioService
+
+theme:
+  name: "material"
+
+plugins:
+  - mkdocstrings
