@@ -15,6 +15,11 @@ jobs:
         with:
           python-version: '3.10'
           
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.27.4'
+          cache: true
+          
       - name: Install dependencies
         run: |
           pip install flet flet_audio certifi
@@ -24,10 +29,8 @@ jobs:
           yes | flutter doctor --android-licenses || true
           
       - name: Build APK
-        env:
-          CI: "true"
         run: |
-          flet build apk
+          echo "y" | flet build apk
           
       - name: Upload APK
         uses: actions/upload-artifact@v4
