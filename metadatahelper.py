@@ -14,7 +14,7 @@ from mutagen.mp4 import MP4
 import socket
 
 import numpy as np
-import miniaudio
+import soundfile as sf
 
 SUPPORTED_EXTENSIONS = {".mp3", ".flac", ".m4a", ".ogg", ".wav"}
 
@@ -433,16 +433,16 @@ def get_dynamic_colors(image_bytes: bytes | None) -> tuple[str, str]:
         return default_accent, default_tint
 
 def extract_bass_envelope(file_path: str, step_ms: int = 50) -> list[float]:
-    """Pre-computes a 0.0-1.0 energy curve weighted 100% on vocals (300-3400Hz) + 50% on bass (<150Hz)."""
     try:
-        raw_bytes = Path(file_path).read_bytes()
-        decoded = miniaudio.decode(
-            raw_bytes,
-            output_format=miniaudio.SampleFormat.SIGNED16,
-            nchannels=1,
-            sample_rate=11025,
-        )
-        samples = np.frombuffer(decoded.samples, dtype=np.int16).astype(np.float32) / 32768.0
+        samples, sr = sf.read(file_path, dtype='float32', always_2d=False)
+        if len(samples.shape) > 1:
+            samples = samples.mean(axis=1)
+        if sr != 11025:
+            ratio = 11025 / sr
+            new_len = int(len(samples) * ratio)
+            indices = np.linspace(0, len(samples) - 1, new_len).astype(int)
+            samples = samples[indices]
+
         if len(samples) == 0:
             return []
 

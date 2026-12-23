@@ -30,7 +30,7 @@ jobs:
           
       - name: Install dependencies
         run: |
-          pip install flet flet_audio certifi Pillow mutagen requests numpy miniaudio
+          pip install flet flet_audio certifi Pillow mutagen requests numpy soundfile
           
       - name: Fix pyproject.toml
         run: |
@@ -48,7 +48,7 @@ jobs:
               "mutagen",
               "requests",
               "numpy",
-              "miniaudio",
+              "soundfile",
           ]
           
           [tool.flet.android]
