@@ -42,12 +42,17 @@ def main(page: ft.Page):
     page.theme_mode = ft.ThemeMode.DARK
     page.padding = 0
     app_in_foreground = True
+    cold_start = True
 
     def on_lifecycle_change(e: ft.AppLifecycleStateChangeEvent):
-        nonlocal app_in_foreground
+        nonlocal app_in_foreground, cold_start
         state_val = getattr(e.state, "value", str(e.state)).lower()
         app_in_foreground = state_val not in ("paused", "hidden", "detached")
-
+        
+        # вернулись из трея не открываем хом
+        if state_val == "resumed" and not cold_start:
+            return
+    
     page.on_app_lifecycle_state_change = on_lifecycle_change
 
     #android emu
@@ -688,7 +693,7 @@ def main(page: ft.Page):
         icon=ft.Icons.FAVORITE_BORDER_ROUNDED,
         icon_size=24,
         icon_color="#CCFFFFFF",
-        tooltip="рџ‘Ќ haha sick song",
+        tooltip="👍haha sick song",
     )
 
     def sync_fav_icon():
@@ -764,7 +769,7 @@ def main(page: ft.Page):
         pos_ms = last_known_pos_ms
         if pos_ms < 1500 or pos_ms < synced_lyrics[0][0]:
             current_lyric_idx = -1
-            await set_lyric_line("вЂўвЂўвЂў", instant=True)
+            await set_lyric_line("•••", instant=True)
         else:
             initial_idx = 0
             for idx, (ts_ms, _) in enumerate(synced_lyrics):
@@ -787,7 +792,7 @@ def main(page: ft.Page):
             now_playing_label.opacity = 0.0
             lyrics_btn.update()
             now_playing_label.update()
-            await set_lyric_line("вЂўвЂўвЂў", instant=True)
+            await set_lyric_line("•••", instant=True)
             await load_current_lyrics()
         else:
             lyrics_btn.icon = ft.Icons.LYRICS_OUTLINED
@@ -830,7 +835,7 @@ def main(page: ft.Page):
             if lyrics_mode and synced_lyrics:
                 if target_ms < 1500 or target_ms < synced_lyrics[0][0]:
                     current_lyric_idx = -1
-                    await set_lyric_line("вЂўвЂўвЂў", instant=True)
+                    await set_lyric_line("•••", instant=True)
 
     progress_slider = ft.Slider(
         min=0, max=100, value=0,
@@ -1661,9 +1666,9 @@ def main(page: ft.Page):
                             content=ft.Column(
                                 spacing=4,
                                 controls=[
-                                    ft.Text("вЂў Synced Lyrics: LRCLIB (lrclib.net) & local .lrc files", size=12, color="#B3FFFFFF"),
-                                    ft.Text("вЂў Cover Art Fallback: iTunes & Deezer Search APIs", size=12, color="#B3FFFFFF"),
-                                    ft.Text("вЂў Built with Python, Flet, Mutagen, Pillow & Miniaudio", size=12, color="#8AFFFFFF"),
+                                    ft.Text("• Synced Lyrics: LRCLIB (lrclib.net) & local .lrc files", size=12, color="#B3FFFFFF"),
+                                    ft.Text("• Cover Art Fallback: iTunes & Deezer Search APIs", size=12, color="#B3FFFFFF"),
+                                    ft.Text("• Built with Python, Flet, Mutagen, Pillow & Miniaudio", size=12, color="#8AFFFFFF"),
                                 ],
                             ),
                         ),
@@ -1877,7 +1882,7 @@ def main(page: ft.Page):
     )
 
     async def open_home_view(e=None):
-        nonlocal home_visible
+        nonlocal home_visible, cold_start
         sync_mini_player(update_text=True)
         home_carousel_row.controls = [build_skeleton_card(205, 240, 22) for _ in range(3)]
         home_favorites_col.controls = [build_skeleton_tile() for _ in range(3)]
@@ -1892,7 +1897,11 @@ def main(page: ft.Page):
         mini_player_shell.opacity = 1.0
         mini_player_shell.scale = 1.0
         home_screen_layer.update()
-        await asyncio.sleep(0.16)
+        
+        delay = 0.7 if cold_start else 0.16
+        cold_start = False
+        
+        await asyncio.sleep(delay)
         refresh_home_view()
         home_screen_layer.update()
 
@@ -2065,5 +2074,7 @@ def main(page: ft.Page):
     if playlist:
         page.run_task(load_track, 0, False, True)
         page.run_task(background_cover_fetcher)
+        #Холодный старт
+        page.run_task(open_home_view)
 
 ft.run(main)

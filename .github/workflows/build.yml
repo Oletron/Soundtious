@@ -30,7 +30,7 @@ jobs:
           
       - name: Install dependencies
         run: |
-          pip install flet flet_audio certifi Pillow mutagen requests
+          pip install flet flet_audio certifi Pillow mutagen requests numpy scipy librosa soundfile audioread
           
       - name: Fix pyproject.toml
         run: |
@@ -47,6 +47,11 @@ jobs:
               "Pillow",
               "mutagen",
               "requests",
+              "numpy",
+              "scipy",
+              "librosa",
+              "soundfile",
+              "audioread",
           ]
           
           [tool.flet.android]
