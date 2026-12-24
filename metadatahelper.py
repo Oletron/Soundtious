@@ -477,7 +477,7 @@ def extract_bass_envelope(file_path: str, step_ms: int = 50) -> list[float]:
 
         combined = np.clip((vocal_norm * 1.0) + (bass_norm * 0.5), 0.0, 1.25) / 1.25
         snappy = (combined ** 1.6).tolist()
-        del raw_bytes, decoded, samples, lp_150, lp_3400, lp_300, vocal_band, bass_chunks, vocal_chunks
+        del samples, lp_150, lp_3400, lp_300, vocal_band, bass_chunks, vocal_chunks
         gc.collect()
         return snappy
 

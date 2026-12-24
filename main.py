@@ -8,6 +8,7 @@ import time
 import math
 import os
 import json
+import re
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -49,7 +50,7 @@ def main(page: ft.Page):
         state_val = getattr(e.state, "value", str(e.state)).lower()
         app_in_foreground = state_val not in ("paused", "hidden", "detached")
         
-        # вернулись из трея не открываем хом
+        #не открываем хому
         if state_val == "resumed" and not cold_start:
             return
     
@@ -62,7 +63,34 @@ def main(page: ft.Page):
         page.window.min_width = 360
         page.window.min_height = 720
 
-    playlist = scan_music_folder("D:/OLETRON/PythonProjects/SoundtiousTemp/Music")
+    storage_dir = Path(os.getenv("FLET_APP_STORAGE_DATA") or Path(__file__).resolve().parent)
+    storage_dir.mkdir(parents=True, exist_ok=True)
+    prefs_file = storage_dir / "prefs.json"
+
+    def load_prefs() -> dict:
+        if prefs_file.exists():
+            try:
+                return json.loads(prefs_file.read_text(encoding="utf-8"))
+            except Exception:
+                return {}
+        return {}
+
+    def save_prefs():
+        try:
+            prefs_file.write_text(json.dumps(prefs, indent=2), encoding="utf-8")
+        except Exception:
+            pass
+
+    prefs: dict = load_prefs()
+
+    #гибрид
+    DESKTOP_MUSIC = "D:/OLETRON/PythonProjects/SoundtiousTemp/Music"
+    is_desktop = page.platform in (ft.PagePlatform.WINDOWS, ft.PagePlatform.MACOS, ft.PagePlatform.LINUX)
+    if is_desktop:
+        music_path = DESKTOP_MUSIC
+    else:
+        music_path = prefs.get("music_path", "")
+    playlist = scan_music_folder(music_path) if music_path and Path(music_path).exists() else []
     
     current_index = 0
     load_seq = 0
@@ -180,7 +208,7 @@ def main(page: ft.Page):
         outgoing.update()
         incoming.update()
 
-    storage_dir = Path(os.getenv("FLET_APP_STORAGE_DATA") or Path(__file__).resolve().parent)
+    #storage_dir = Path(os.getenv("FLET_APP_STORAGE_DATA") or Path(__file__).resolve().parent)
     storage_dir.mkdir(parents=True, exist_ok=True)
     favs_file = storage_dir / "favorites.json"
 
@@ -201,7 +229,7 @@ def main(page: ft.Page):
     favorites: set[str] = load_favorites()
     toast_token = 0
 
-    prefs_file = storage_dir / "prefs.json"
+    #prefs_file = storage_dir / "prefs.json"
 
     def load_prefs() -> dict:
         if prefs_file.exists():
@@ -211,13 +239,7 @@ def main(page: ft.Page):
                 return {}
         return {}
 
-    def save_prefs():
-        try:
-            prefs_file.write_text(json.dumps(prefs, indent=2), encoding="utf-8")
-        except Exception:
-            pass
-
-    prefs: dict = load_prefs()
+    #prefs: dict = load_prefs()
     left_handed_mode: bool = prefs.get("left_handed", False)
     reactivity_enabled: bool = prefs.get("reactivity", True)
 
@@ -235,9 +257,10 @@ def main(page: ft.Page):
         ignore_interactions=True,
         padding=ft.Padding.symmetric(horizontal=16, vertical=10),
         border_radius=24,
-        bgcolor="#E614161A",
-        border=ft.Border.all(1, "#33FFFFFF"),
-        shadow=ft.BoxShadow(blur_radius=20, color="#99000000", offset=ft.Offset(0, 6)),
+        bgcolor="#40000000",
+        border=ft.Border.all(1, "#22FFFFFF"),
+        blur=ft.Blur(14, 14, ft.BlurTileMode.CLAMP),
+        shadow=ft.BoxShadow(blur_radius=18, color="#66000000", offset=ft.Offset(0, 4)),
         offset=ft.Offset(0, -2.5),
         animate_offset=ft.Animation(320, ft.AnimationCurve.EASE_OUT),
         content=ft.Row(
@@ -576,6 +599,10 @@ def main(page: ft.Page):
         max_lines=1,
         overflow=ft.TextOverflow.ELLIPSIS,
     )
+    artist_slot_a_gesture = ft.GestureDetector(
+        content=artist_slot_a,
+        on_tap=lambda _: show_toast(f"Artist: {artist_slot_a.value}", ft.Icons.PERSON_ROUNDED, "#2595DB"),
+    )
     title_slot_b = ft.Text(
         value="",
         size=32,
@@ -590,6 +617,10 @@ def main(page: ft.Page):
         max_lines=1,
         overflow=ft.TextOverflow.ELLIPSIS,
     )
+    artist_slot_b_gesture = ft.GestureDetector(
+        content=artist_slot_b,
+        on_tap=lambda _: show_toast(f"Artist: {artist_slot_b.value}", ft.Icons.PERSON_ROUNDED, "#2595DB"),
+    )
     text_slot_a = ft.Container(
         left=0, top=0, right=0, bottom=0,
         alignment=ft.Alignment.CENTER_LEFT,
@@ -601,7 +632,7 @@ def main(page: ft.Page):
             tight=True,
             horizontal_alignment=ft.CrossAxisAlignment.START,
             spacing=2,
-            controls=[title_slot_a, artist_slot_a],
+            controls=[title_slot_a, artist_slot_a_gesture],  # <-- изменил
         ),
     )
     text_slot_b = ft.Container(
@@ -615,7 +646,7 @@ def main(page: ft.Page):
             tight=True,
             horizontal_alignment=ft.CrossAxisAlignment.START,
             spacing=2,
-            controls=[title_slot_b, artist_slot_b],
+            controls=[title_slot_b, artist_slot_b_gesture],  # <-- изменил
         ),
     )
     track_text_slot = "A"
@@ -689,24 +720,19 @@ def main(page: ft.Page):
             pass
         track_text_slot = "B" if track_text_slot == "A" else "A"
 
-    fav_btn = ft.IconButton(
-        icon=ft.Icons.FAVORITE_BORDER_ROUNDED,
-        icon_size=24,
-        icon_color="#CCFFFFFF",
-        tooltip="👍haha sick song",
-    )
+    HEART_VIEWBOX = "0 0 1024 1024"
+    HEART_OUTLINE_PATH = "M128 560.426667l356.693333 297.244444 27.306667 22.755556 384-320V352.099556l-213.333333-213.333334-170.666667 170.666667-170.666667-170.666667-213.333333 213.333334v208.327111z m384 208.924444l-298.666667-248.888889v-133.006222l128-128 170.666667 170.666667 170.666667-170.666667 128 128v133.006222l-298.666667 248.888889z"
+    HEART_FILLED_PATH = "M 128 560.427 L 484.693 857.671 L 512 880.427 L 896 560.427 L 896 352.1 L 682.667 138.766 L 512 309.433 L 341.333 138.766 L 128 352.1 L 128 560.427 Z"
 
-    def sync_fav_icon():
-        if not playlist:
-            return
-        track = playlist[current_index]
-        accent = track["accent_color"]
-        if track["path"] in favorites:
-            fav_btn.icon = ft.Icons.FAVORITE_ROUNDED
-            fav_btn.icon_color = accent
+    def make_heart(color: str, filled: bool, size: int = 32):
+        d = HEART_FILLED_PATH
+        if filled:
+            body = f'<path d="{d}" fill="{color}" stroke="{color}" stroke-width="20" stroke-linejoin="round" stroke-linecap="round"/>'
         else:
-            fav_btn.icon = ft.Icons.FAVORITE_BORDER_ROUNDED
-            fav_btn.icon_color = "#CCFFFFFF"
+            body = f'<path d="{d}" fill="none" stroke="{color}" stroke-width="60" stroke-linejoin="round" stroke-linecap="round"/>'
+        svg = f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{HEART_VIEWBOX}">{body}</svg>'
+        b64 = base64.b64encode(svg.encode("utf-8")).decode("ascii")
+        return ft.Image(src=f"data:image/svg+xml;base64,{b64}", width=size, height=size)
 
     def toggle_favorite(e):
         if not playlist:
@@ -722,9 +748,27 @@ def main(page: ft.Page):
             show_toast(f"'{track['title']}' favorited", ft.Icons.FAVORITE_ROUNDED, accent)
         save_favorites()
         sync_fav_icon()
-        fav_btn.update()
 
-    fav_btn.on_click = toggle_favorite
+    fav_inner = ft.Container(
+        width=56, height=56, alignment=ft.Alignment.CENTER,
+        tooltip="👍 haha sick song",
+        content=make_heart("#CCFFFFFF", False, 32),
+        scale=1.0, animate_scale=ft.Animation(90, ft.AnimationCurve.EASE_OUT),
+    )
+
+    def sync_fav_icon():
+        if not playlist:
+            return
+        track = playlist[current_index]
+        accent = track["accent_color"]
+        is_fav = track["path"] in favorites
+        fav_inner.content = make_heart(accent, is_fav, 32)
+        try:
+            fav_inner.update()
+        except Exception:
+            pass
+
+    fav_btn = make_pressable(fav_inner, toggle_favorite, 0.94)
 
     async def load_current_lyrics():
         nonlocal synced_lyrics, current_lyric_idx, lyrics_request_id
@@ -1034,6 +1078,24 @@ def main(page: ft.Page):
     )
     page.services.append(audio_player)
 
+    file_picker = ft.FilePicker()
+    page.services.append(file_picker)
+
+    def on_pick_folder(e):
+        nonlocal playlist
+        if not e.path:
+            return
+        prefs["music_path"] = e.path
+        save_prefs()
+        playlist = scan_music_folder(e.path)
+        if playlist:
+            page.run_task(load_track, 0, False, True)
+            page.run_task(background_cover_fetcher)
+        page.update()
+        show_toast(f"Loaded {len(playlist)} tracks", ft.Icons.MUSIC_NOTE_ROUNDED, "#2595DB")
+
+    file_picker.on_pick_folder = on_pick_folder
+
     async def load_track(index: int, auto_play: bool = True, instant_text: bool = False, direction=None):
         nonlocal current_index, track_duration_ms, bass_envelope, synced_lyrics, current_lyric_idx, last_known_pos_ms, is_track_loading, load_seq
         if not playlist:
@@ -1072,8 +1134,9 @@ def main(page: ft.Page):
         progress_slider.active_color = accent
         play_squircle.bgcolor = accent
         vignette_overlay.gradient.colors = [f"#88{tint[1:]}", "#E60A0A0A", "#FF050505"]
-        queue_glass_inner.border = ft.Border.all(1, f"#55{accent[1:]}")
-        home_glass_inner.border = ft.Border.all(1, f"#55{accent[1:]}")
+        #queue_glass_inner.border = ft.Border.all(1, f"#55{accent[1:]}")
+        #home_glass_inner.border = ft.Border.all(1, f"#55{accent[1:]}")
+        thumb_dock.border = ft.Border.all(1, get_border_color(accent))
         sync_fav_icon()
         sync_mini_player(update_text=False)
         if lyrics_mode:
@@ -1303,7 +1366,7 @@ def main(page: ft.Page):
     )
 
     title_header_row = ft.Container(
-        padding=ft.Padding.symmetric(horizontal=20),
+        padding=ft.Padding.only(left=20, right=20, top=0, bottom=0),
         content=ft.Row(
             alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
             vertical_alignment=ft.CrossAxisAlignment.CENTER,
@@ -1318,7 +1381,10 @@ def main(page: ft.Page):
                         controls=[text_slot_a, text_slot_b],
                     ),
                 ),
-                fav_btn,
+                ft.Container(
+                    margin=ft.Margin.only(left=20),
+                    content=fav_btn,
+                ),
             ],
         ),
     )
@@ -1345,7 +1411,6 @@ def main(page: ft.Page):
             border_radius=14,
             bgcolor="#66101216",
             blur=ft.Blur(18, 18, ft.BlurTileMode.CLAMP),
-            border=ft.Border.all(1, "#38FFFFFF"),
             shadow=ft.BoxShadow(blur_radius=16, color="#88000000", offset=ft.Offset(0, 4)),
             alignment=ft.Alignment.CENTER,
             tooltip=tooltip_text,
@@ -1354,7 +1419,29 @@ def main(page: ft.Page):
             content=ft.Icon(icon_name, size=20, color="#F2FFFFFF"),
         )
         return make_pressable(inner, on_tap, 0.97), inner
-
+    
+    def make_thumb_btn(icon_name, tooltip_text: str, on_tap):
+        inner = ft.Container(
+            width=44, height=44,
+            border_radius=12,
+            alignment=ft.Alignment.CENTER,
+            tooltip=tooltip_text,
+            scale=1.0,
+            animate_scale=ft.Animation(90, ft.AnimationCurve.EASE_OUT),
+            content=ft.Icon(icon_name, size=22, color="#FFFFFF"),
+        )
+        return make_pressable(inner, on_tap, 0.97), inner
+    
+    def get_border_color(accent_hex: str) -> str:
+        hex_color = accent_hex.lstrip("#")
+        r = int(hex_color[0:2], 16)
+        g = int(hex_color[2:4], 16)
+        b = int(hex_color[4:6], 16)
+        brightness = (r * 299 + g * 587 + b * 114) / 1000
+        if brightness > 128:
+            return "#33FFFFFF"
+        return "#33FFFFFF"
+    
     home_visible = False
     home_carousel_row = ft.Row(spacing=14, scroll=ft.ScrollMode.AUTO)
     home_favorites_col = ft.Column(spacing=10)
@@ -1858,6 +1945,17 @@ def main(page: ft.Page):
                                 ],
                             ),
                             ft.Container(height=245, content=home_carousel_row),
+                            ft.Container(
+                                visible=not playlist,
+                                alignment=ft.Alignment.CENTER,
+                                padding=20,
+                                content=ft.FilledButton(
+                                    "Выбрать папку с музыкой",
+                                    icon=ft.Icons.FOLDER_OPEN_ROUNDED,
+                                    bgcolor="#2595DB",
+                                    on_click=lambda _: file_picker.get_directory_path(),
+                                ),
+                            ),
                             ft.Row(
                                 alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
                                 vertical_alignment=ft.CrossAxisAlignment.CENTER,
@@ -1986,23 +2084,48 @@ def main(page: ft.Page):
         )
         page.show_dialog(queue_sheet)
 
-    queue_glass_btn, queue_glass_inner = make_glass_squircle(ft.Icons.QUEUE_MUSIC_ROUNDED, "Queue", open_queue_sheet)
-    home_glass_btn, home_glass_inner = make_glass_squircle(ft.Icons.HOME_ROUNDED, "Home", open_home_view)
+    queue_glass_btn, queue_glass_inner = make_thumb_btn(ft.Icons.QUEUE_MUSIC_ROUNDED, "Queue", open_queue_sheet)
+    home_glass_btn, home_glass_inner = make_thumb_btn(ft.Icons.HOME_ROUNDED, "Home", open_home_view)
 
     thumb_dock = ft.Container(
-        right=14, top=265,
-        content=ft.Column(spacing=10, controls=[queue_glass_btn, home_glass_btn]),
+        right=14, top=265 + 18,
+        padding=ft.Padding.symmetric(horizontal=1, vertical=5),
+        border_radius=24,
+        bgcolor="#1A000000",
+        border=ft.Border.all(1, "#1AFFFFFF"),
+        blur=ft.Blur(6, 6, ft.BlurTileMode.CLAMP),
+        shadow=ft.BoxShadow(blur_radius=10, color="#44000000", offset=ft.Offset(0, 3)),
+        content=ft.Column(spacing=4, controls=[queue_glass_btn, home_glass_btn]),
+    )
+
+    def on_double_tap_home(e):
+        page.run_task(open_home_view)
+
+    home_tap_zone = ft.Container(
+        left=14, top=150, width=70, height=320,
+        content=ft.GestureDetector(
+            on_double_tap=on_double_tap_home,
+            content=ft.Container(expand=True),
+        ),
     )
 
     def apply_thumb_dock_side():
         if left_handed_mode:
             thumb_dock.left = 14
             thumb_dock.right = None
+            home_tap_zone.left = None
+            home_tap_zone.right = 14
         else:
             thumb_dock.right = 14
             thumb_dock.left = None
-
-    apply_thumb_dock_side()
+            home_tap_zone.left = 14
+            home_tap_zone.right = None
+        home_tap_zone.height = 200
+        home_tap_zone.top = 150
+        try:
+            home_tap_zone.update()
+        except Exception:
+            pass
 
     background_stack = ft.Stack(
         expand=True,
@@ -2033,6 +2156,7 @@ def main(page: ft.Page):
                     ),
                 ),
             ),
+            home_tap_zone,
             thumb_dock,
             home_screen_layer,
             ft.Container(
@@ -2060,8 +2184,9 @@ def main(page: ft.Page):
                     progress_slider.active_color = accent
                     play_squircle.bgcolor = accent
                     vignette_overlay.gradient.colors = [f"#88{tint[1:]}", "#E60A0A0A", "#FF050505"]
-                    queue_glass_inner.border = ft.Border.all(1, f"#55{accent[1:]}")
-                    home_glass_inner.border = ft.Border.all(1, f"#55{accent[1:]}")
+                    #queue_glass_inner.border = ft.Border.all(1, f"#55{accent[1:]}")
+                    #home_glass_inner.border = ft.Border.all(1, f"#55{accent[1:]}")
+                    thumb_dock.border = ft.Border.all(1, get_border_color(accent))
                     sync_fav_icon()
                     sync_mini_player(update_text=False)
                     page.update()
