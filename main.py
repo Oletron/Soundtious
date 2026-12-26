@@ -1085,14 +1085,26 @@ def main(page: ft.Page):
         nonlocal playlist
         if not e.path:
             return
-        prefs["music_path"] = e.path
+        
+        selected_path = e.path
+        
+        prefs["music_path"] = selected_path
         save_prefs()
-        playlist = scan_music_folder(e.path)
+        
+        try:
+            playlist = scan_music_folder(selected_path)
+        except Exception as ex:
+            show_toast(f"uh oh stinky error {str(ex)[:50]}", ft.Icons.ERROR_OUTLINE_ROUNDED, "#FF6B6B")
+            return
+        
         if playlist:
             page.run_task(load_track, 0, False, True)
             page.run_task(background_cover_fetcher)
+            show_toast(f"loaded {len(playlist)} sigma tracks", ft.Icons.MUSIC_NOTE_ROUNDED, "#2595DB")
+        else:
+            show_toast("u have nothinn", ft.Icons.MUSIC_OFF_ROUNDED, "#FFB84D")
+        
         page.update()
-        show_toast(f"Loaded {len(playlist)} tracks", ft.Icons.MUSIC_NOTE_ROUNDED, "#2595DB")
 
     file_picker.on_pick_folder = on_pick_folder
 
@@ -1910,6 +1922,7 @@ def main(page: ft.Page):
         opacity=0.0,
         animate_opacity=ft.Animation(240, ft.AnimationCurve.EASE_OUT),
         controls=[
+            refresh_spinner,
             ft.Container(expand=True, bgcolor="#B808090C", blur=ft.Blur(26, 26, ft.BlurTileMode.CLAMP)),
             ft.Container(
                 expand=True,
@@ -1977,6 +1990,109 @@ def main(page: ft.Page):
                 ),
             ),
         ],
+    )
+
+    pull_distance = 0.0
+    pull_start_y = 0.0
+    is_pulling = False
+    refresh_threshold = 80.0
+    refresh_spinner_rotation = 0.0
+    
+    refresh_spinner = ft.Container(
+        width=32,
+        height=32,
+        alignment=ft.Alignment.CENTER,
+        offset=ft.Offset(0, -2.5),
+        opacity=0.0,
+        animate_opacity=ft.Animation(200, ft.AnimationCurve.EASE_OUT),
+        content=ft.ProgressRing(
+            width=28,
+            height=28,
+            stroke_width=3,
+            color="#2595DB",
+        ),
+    )
+    
+    def on_pull_start(e):
+        nonlocal pull_start_y, is_pulling
+        if e.local_y < 100:
+            pull_start_y = e.local_y
+            is_pulling = True
+    
+    def on_pull_update(e):
+        nonlocal pull_distance, refresh_spinner_rotation
+        
+        if not is_pulling:
+            return
+        
+        delta = e.local_y - pull_start_y
+        if delta > 0:
+            pull_distance = min(delta * 0.5, 120)
+            
+            refresh_spinner_rotation = (pull_distance / refresh_threshold) * 360
+            
+            refresh_spinner.offset = ft.Offset(0, -2.5 + (pull_distance / 100))
+            refresh_spinner.opacity = min(pull_distance / 40, 1.0)
+            
+            refresh_spinner.rotate = ft.Rotate(refresh_spinner_rotation * 3.14159 / 180)
+            
+            try:
+                refresh_spinner.update()
+            except:
+                pass
+    
+    async def on_pull_end(e):
+        nonlocal pull_distance, is_pulling, refresh_spinner_rotation
+        
+        if not is_pulling:
+            return
+        
+        is_pulling = False
+        
+        if pull_distance > refresh_threshold:
+            refresh_spinner.opacity = 1.0
+            try:
+                refresh_spinner.update()
+            except:
+                pass
+            
+            for i in range(10):
+                refresh_spinner_rotation += 36
+                refresh_spinner.rotate = ft.Rotate(refresh_spinner_rotation * 3.14159 / 180)
+                try:
+                    refresh_spinner.update()
+                except:
+                    pass
+                await asyncio.sleep(0.05)
+            
+            music_path = prefs.get("music_path", "")
+            if music_path:
+                try:
+                    new_playlist = scan_music_folder(music_path)
+                    if new_playlist:
+                        playlist.clear()
+                        playlist.extend(new_playlist)
+                        current_index = 0
+                        refresh_home_view()
+                        show_toast(f"Refreshed: {len(playlist)} tracks", ft.Icons.REFRESH_ROUNDED, "#2595DB")
+                except Exception as ex:
+                    show_toast(f"Refresh error", ft.Icons.ERROR_OUTLINE_ROUNDED, "#FF6B6B")
+            
+            await asyncio.sleep(0.3)
+        
+        pull_distance = 0.0
+        refresh_spinner.opacity = 0.0
+        refresh_spinner.offset = ft.Offset(0, -2.5)
+        try:
+            refresh_spinner.update()
+        except:
+            pass
+    
+    home_pull_detector = ft.GestureDetector(
+        content=home_screen_layer,
+        on_pan_start=on_pull_start,
+        on_pan_update=on_pull_update,
+        on_pan_end=on_pull_end,
     )
 
     async def open_home_view(e=None):
@@ -2158,7 +2274,7 @@ def main(page: ft.Page):
             ),
             home_tap_zone,
             thumb_dock,
-            home_screen_layer,
+            home_pull_detector,
             ft.Container(
                 top=14, left=20, right=20,
                 alignment=ft.Alignment.TOP_CENTER,
