@@ -94,6 +94,7 @@ def main(page: ft.Page):
     
     current_index = 0
     load_seq = 0
+    carousel_lock = asyncio.Lock()
     drag_offset = 0.0
     is_snapping_back = False
     carousel_anim_until = 0.0
@@ -487,6 +488,8 @@ def main(page: ft.Page):
         anim = ft.Animation(TRANSITION_MS, ft.AnimationCurve.EASE_OUT_CUBIC)
 
         if direction > 0:
+            set_slot_src(c_right, target)
+            set_slot_src(c_center, target - 1)
             c_center.animate_offset = anim
             c_center.animate_scale = anim
             c_center.animate_opacity = anim
@@ -534,6 +537,8 @@ def main(page: ft.Page):
             c_center, c_left, c_right = c_right, c_center, c_left
 
         else:
+            set_slot_src(c_left, target)
+            set_slot_src(c_center, target + 1)
             c_center.animate_offset = anim
             c_center.animate_scale = anim
             c_center.animate_opacity = anim
@@ -651,74 +656,79 @@ def main(page: ft.Page):
     )
     track_text_slot = "A"
     main_target_texts = ("dawg you got nothin", "check your music folder path pls")
+    text_anim_lock = asyncio.Lock()
+    text_anim_seq = 0
 
     async def set_track_texts(new_title: str, new_artist: str, instant: bool = False, direction=0):
-        nonlocal track_text_slot, main_target_texts
+        nonlocal track_text_slot, main_target_texts, text_anim_seq
         if (new_title, new_artist) == main_target_texts:
             return
         main_target_texts = (new_title, new_artist)
-        outgoing = text_slot_a if track_text_slot == "A" else text_slot_b
-        incoming = text_slot_b if track_text_slot == "A" else text_slot_a
-        inc_title = title_slot_b if track_text_slot == "A" else title_slot_a
-        inc_artist = artist_slot_b if track_text_slot == "A" else artist_slot_a
-        in_start = 1.15 if direction >= 0 else -1.15
-        out_end = -1.15 if direction >= 0 else 1.15
-
-        if instant:
-            outgoing.animate_offset = None
-            outgoing.animate_opacity = None
+        text_anim_seq += 1
+        my_text_seq = text_anim_seq
+        async with text_anim_lock:
+            if my_text_seq != text_anim_seq:
+                return
+            outgoing = text_slot_a if track_text_slot == "A" else text_slot_b
+            incoming = text_slot_b if track_text_slot == "A" else text_slot_a
+            inc_title = title_slot_b if track_text_slot == "A" else title_slot_a
+            inc_artist = artist_slot_b if track_text_slot == "A" else artist_slot_a
+            in_start = 1.15 if direction >= 0 else -1.15
+            out_end = -1.15 if direction >= 0 else 1.15
+            if instant:
+                outgoing.animate_offset = None
+                outgoing.animate_opacity = None
+                incoming.animate_offset = None
+                incoming.animate_opacity = None
+                inc_title.value = new_title
+                inc_artist.value = new_artist
+                incoming.offset = ft.Offset(0, 0)
+                incoming.opacity = 1.0
+                outgoing.offset = ft.Offset(out_end, 0)
+                outgoing.opacity = 0.0
+                track_text_slot = "B" if track_text_slot == "A" else "A"
+                try:
+                    outgoing.update()
+                    incoming.update()
+                except Exception:
+                    pass
+                outgoing.animate_offset = ft.Animation(260, ft.AnimationCurve.EASE_OUT_CUBIC)
+                outgoing.animate_opacity = ft.Animation(220, ft.AnimationCurve.EASE_OUT)
+                incoming.animate_offset = ft.Animation(260, ft.AnimationCurve.EASE_OUT_CUBIC)
+                incoming.animate_opacity = ft.Animation(220, ft.AnimationCurve.EASE_OUT)
+                return
             incoming.animate_offset = None
             incoming.animate_opacity = None
             inc_title.value = new_title
             inc_artist.value = new_artist
-            incoming.offset = ft.Offset(0, 0)
-            incoming.opacity = 1.0
-            outgoing.offset = ft.Offset(out_end, 0)
-            outgoing.opacity = 0.0
-            track_text_slot = "B" if track_text_slot == "A" else "A"
+            incoming.offset = ft.Offset(in_start, 0)
+            incoming.opacity = 0.0
             try:
-                outgoing.update()
                 incoming.update()
             except Exception:
                 pass
-            outgoing.animate_offset = ft.Animation(260, ft.AnimationCurve.EASE_OUT_CUBIC)
-            outgoing.animate_opacity = ft.Animation(220, ft.AnimationCurve.EASE_OUT)
+            await asyncio.sleep(0.016)
             incoming.animate_offset = ft.Animation(260, ft.AnimationCurve.EASE_OUT_CUBIC)
             incoming.animate_opacity = ft.Animation(220, ft.AnimationCurve.EASE_OUT)
-            return
-
-        incoming.animate_offset = None
-        incoming.animate_opacity = None
-        inc_title.value = new_title
-        inc_artist.value = new_artist
-        incoming.offset = ft.Offset(in_start, 0)
-        incoming.opacity = 0.0
-        try:
-            incoming.update()
-        except Exception:
-            pass
-        await asyncio.sleep(0.016)
-        incoming.animate_offset = ft.Animation(260, ft.AnimationCurve.EASE_OUT_CUBIC)
-        incoming.animate_opacity = ft.Animation(220, ft.AnimationCurve.EASE_OUT)
-        try:
-            incoming.update()
-        except Exception:
-            pass
-        await asyncio.sleep(0.016)
-        incoming.offset = ft.Offset(0, 0)
-        incoming.opacity = 1.0
-        try:
-            incoming.update()
-        except Exception:
-            pass
-        await asyncio.sleep(0.06)
-        outgoing.offset = ft.Offset(out_end, 0)
-        outgoing.opacity = 0.0
-        try:
-            outgoing.update()
-        except Exception:
-            pass
-        track_text_slot = "B" if track_text_slot == "A" else "A"
+            try:
+                incoming.update()
+            except Exception:
+                pass
+            await asyncio.sleep(0.016)
+            incoming.offset = ft.Offset(0, 0)
+            incoming.opacity = 1.0
+            try:
+                incoming.update()
+            except Exception:
+                pass
+            await asyncio.sleep(0.06)
+            outgoing.offset = ft.Offset(out_end, 0)
+            outgoing.opacity = 0.0
+            try:
+                outgoing.update()
+            except Exception:
+                pass
+            track_text_slot = "B" if track_text_slot == "A" else "A"
 
     HEART_VIEWBOX = "0 0 1024 1024"
     HEART_OUTLINE_PATH = "M128 560.426667l356.693333 297.244444 27.306667 22.755556 384-320V352.099556l-213.333333-213.333334-170.666667 170.666667-170.666667-170.666667-213.333333 213.333334v208.327111z m384 208.924444l-298.666667-248.888889v-133.006222l128-128 170.666667 170.666667 170.666667-170.666667 128 128v133.006222l-298.666667 248.888889z"
@@ -964,6 +974,8 @@ def main(page: ft.Page):
             bg_blur_image.opacity = 0.8
             bg_blur_image.update()
             if "completed" in state_str:
+                if is_track_loading:
+                    return
                 should_play = True
                 await load_track(current_index + 1, auto_play=should_play, direction=1)
                 return
@@ -995,6 +1007,9 @@ def main(page: ft.Page):
                 await asyncio.sleep(0.06)
                 continue
             await asyncio.sleep(0.033)
+            if (drag_offset != 0.0 or is_snapping_back
+                    or time.perf_counter() < carousel_anim_until):
+                continue
             elapsed_since_tick = int((time.perf_counter() - last_pos_perf_time) * 1000)
             current_ms = last_known_pos_ms + elapsed_since_tick
 
@@ -1131,11 +1146,13 @@ def main(page: ft.Page):
 
         audio_player.src = track["path"]
         audio_player.autoplay = auto_play
-
-        if direction in (1, -1):
-            await advance(direction, target_index)
-        else:
-            instant_layout(target_index)
+        async with carousel_lock:
+            if my_load_seq != load_seq:
+                return
+            if direction in (1, -1):
+                await advance(direction, target_index)
+            else:
+                instant_layout(target_index)
         if my_load_seq != load_seq:
             return
 
@@ -1455,7 +1472,7 @@ def main(page: ft.Page):
         return "#33FFFFFF"
     
     home_visible = False
-    home_carousel_row = ft.Row(spacing=14, scroll=ft.ScrollMode.AUTO)
+    home_carousel_row = ft.Row(spacing=14, scroll=ft.ScrollMode.HIDDEN)
     home_favorites_col = ft.Column(spacing=10)
     home_fav_count = ft.Text(
         "0 tracks",
@@ -1914,7 +1931,7 @@ def main(page: ft.Page):
                 )
                 tiles.append(make_pressable(tile, _play_fav, 0.97))
             home_favorites_col.controls = tiles
-
+    
     home_screen_layer = ft.Stack(
         expand=True,
         fit=ft.StackFit.EXPAND,
@@ -1922,7 +1939,6 @@ def main(page: ft.Page):
         opacity=0.0,
         animate_opacity=ft.Animation(240, ft.AnimationCurve.EASE_OUT),
         controls=[
-            refresh_spinner,
             ft.Container(expand=True, bgcolor="#B808090C", blur=ft.Blur(26, 26, ft.BlurTileMode.CLAMP)),
             ft.Container(
                 expand=True,
@@ -1983,116 +1999,13 @@ def main(page: ft.Page):
                                     home_fav_count,
                                 ],
                             ),
-                            ft.Column(expand=True, scroll=ft.ScrollMode.AUTO, controls=[home_favorites_col]),
+                            ft.Column(expand=True, scroll=ft.ScrollMode.HIDDEN, controls=[home_favorites_col]),
                             mini_player_shell,
                         ],
                     ),
                 ),
             ),
         ],
-    )
-
-    pull_distance = 0.0
-    pull_start_y = 0.0
-    is_pulling = False
-    refresh_threshold = 80.0
-    refresh_spinner_rotation = 0.0
-    
-    refresh_spinner = ft.Container(
-        width=32,
-        height=32,
-        alignment=ft.Alignment.CENTER,
-        offset=ft.Offset(0, -2.5),
-        opacity=0.0,
-        animate_opacity=ft.Animation(200, ft.AnimationCurve.EASE_OUT),
-        content=ft.ProgressRing(
-            width=28,
-            height=28,
-            stroke_width=3,
-            color="#2595DB",
-        ),
-    )
-    
-    def on_pull_start(e):
-        nonlocal pull_start_y, is_pulling
-        if e.local_y < 100:
-            pull_start_y = e.local_y
-            is_pulling = True
-    
-    def on_pull_update(e):
-        nonlocal pull_distance, refresh_spinner_rotation
-        
-        if not is_pulling:
-            return
-        
-        delta = e.local_y - pull_start_y
-        if delta > 0:
-            pull_distance = min(delta * 0.5, 120)
-            
-            refresh_spinner_rotation = (pull_distance / refresh_threshold) * 360
-            
-            refresh_spinner.offset = ft.Offset(0, -2.5 + (pull_distance / 100))
-            refresh_spinner.opacity = min(pull_distance / 40, 1.0)
-            
-            refresh_spinner.rotate = ft.Rotate(refresh_spinner_rotation * 3.14159 / 180)
-            
-            try:
-                refresh_spinner.update()
-            except:
-                pass
-    
-    async def on_pull_end(e):
-        nonlocal pull_distance, is_pulling, refresh_spinner_rotation
-        
-        if not is_pulling:
-            return
-        
-        is_pulling = False
-        
-        if pull_distance > refresh_threshold:
-            refresh_spinner.opacity = 1.0
-            try:
-                refresh_spinner.update()
-            except:
-                pass
-            
-            for i in range(10):
-                refresh_spinner_rotation += 36
-                refresh_spinner.rotate = ft.Rotate(refresh_spinner_rotation * 3.14159 / 180)
-                try:
-                    refresh_spinner.update()
-                except:
-                    pass
-                await asyncio.sleep(0.05)
-            
-            music_path = prefs.get("music_path", "")
-            if music_path:
-                try:
-                    new_playlist = scan_music_folder(music_path)
-                    if new_playlist:
-                        playlist.clear()
-                        playlist.extend(new_playlist)
-                        current_index = 0
-                        refresh_home_view()
-                        show_toast(f"Refreshed: {len(playlist)} tracks", ft.Icons.REFRESH_ROUNDED, "#2595DB")
-                except Exception as ex:
-                    show_toast(f"Refresh error", ft.Icons.ERROR_OUTLINE_ROUNDED, "#FF6B6B")
-            
-            await asyncio.sleep(0.3)
-        
-        pull_distance = 0.0
-        refresh_spinner.opacity = 0.0
-        refresh_spinner.offset = ft.Offset(0, -2.5)
-        try:
-            refresh_spinner.update()
-        except:
-            pass
-    
-    home_pull_detector = ft.GestureDetector(
-        content=home_screen_layer,
-        on_pan_start=on_pull_start,
-        on_pan_update=on_pull_update,
-        on_pan_end=on_pull_end,
     )
 
     async def open_home_view(e=None):
@@ -2193,7 +2106,7 @@ def main(page: ft.Page):
                                 ft.Text(f"{len(playlist)} tracks", size=12, color="#8AFFFFFF"),
                             ],
                         ),
-                        ft.Column(expand=True, scroll=ft.ScrollMode.AUTO, spacing=8, controls=queue_items),
+                        ft.Column(expand=True, scroll=ft.ScrollMode.HIDDEN, spacing=8, controls=queue_items),
                     ],
                 ),
             ),
@@ -2274,7 +2187,7 @@ def main(page: ft.Page):
             ),
             home_tap_zone,
             thumb_dock,
-            home_pull_detector,
+            home_screen_layer,
             ft.Container(
                 top=14, left=20, right=20,
                 alignment=ft.Alignment.TOP_CENTER,
