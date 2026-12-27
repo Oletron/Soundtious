@@ -38,6 +38,45 @@ def format_time(ms: int) -> str:
         return f"{hours}:{minutes:02d}:{seconds:02d}"
     return f"{minutes}:{seconds:02d}"
 
+def resolve_android_folder(uri: str) -> str:
+    if not uri or not uri.startswith("content://"):
+        return uri
+    try:
+        from urllib.parse import unquote
+        tail = uri
+        if "/tree/" in tail:
+            tail = tail.split("/tree/", 1)[1].split("/document/", 1)[0]
+        elif "/document/" in tail:
+            tail = tail.split("/document/", 1)[1]
+        tail = unquote(tail)
+        if ":" in tail:
+            vol, rel = tail.split(":", 1)
+            base = "/storage/emulated/0" if vol == "primary" else f"/storage/{vol}"
+            return str(Path(base) / rel) if rel else base
+    except Exception:
+        pass
+    return uri
+
+async def ensure_android_audio_permission():
+    try:
+        import importlib
+        _ap = importlib.import_module("android.permissions")
+        request_permissions = _ap.request_permissions
+        check_permission = _ap.check_permission
+    except Exception:
+        return
+    perms = ["android.permission.READ_MEDIA_AUDIO", "android.permission.READ_EXTERNAL_STORAGE"]
+    try:
+        if any(check_permission(p) for p in perms):
+            return
+        request_permissions(perms)
+        for _ in range(40):
+            await asyncio.sleep(0.25)
+            if any(check_permission(p) for p in perms):
+                return
+    except Exception:
+        return
+
 def main(page: ft.Page):
     page.title = "Soundcious"
     page.theme_mode = ft.ThemeMode.DARK
@@ -89,7 +128,7 @@ def main(page: ft.Page):
     if is_desktop:
         music_path = DESKTOP_MUSIC
     else:
-        music_path = prefs.get("music_path", "")
+        music_path = resolve_android_folder(prefs.get("music_path", ""))
     playlist = scan_music_folder(music_path) if music_path and Path(music_path).exists() else []
     
     current_index = 0
@@ -283,7 +322,7 @@ def main(page: ft.Page):
         toast_pill.animate_offset = ft.Animation(320, ft.AnimationCurve.EASE_OUT)
         toast_pill.offset = ft.Offset(0, 0)
         toast_pill.update()
-        hold_seconds = max(1.5, min(8.0, len(message) * 0.25))
+        hold_seconds = max(1.2, min(5.0, len(message) * 0.12))
         await asyncio.sleep(hold_seconds)
         if toast_token == my_token:
             toast_pill.animate_offset = ft.Animation(280, ft.AnimationCurve.EASE_IN)
@@ -1097,28 +1136,31 @@ def main(page: ft.Page):
     page.services.append(file_picker)
 
     def on_pick_folder(e):
-        nonlocal playlist
         if not e.path:
             return
-        
-        selected_path = e.path
-        
+        selected_path = resolve_android_folder(e.path)
         prefs["music_path"] = selected_path
         save_prefs()
-        
+        page.run_task(_load_folder, selected_path)
+
+    async def _load_folder(selected_path):
+        nonlocal playlist
+        if not is_desktop:
+            await ensure_android_audio_permission()
         try:
-            playlist = scan_music_folder(selected_path)
+            playlist = await asyncio.to_thread(scan_music_folder, selected_path)
         except Exception as ex:
             show_toast(f"uh oh stinky error {str(ex)[:50]}", ft.Icons.ERROR_OUTLINE_ROUNDED, "#FF6B6B")
             return
-        
         if playlist:
             page.run_task(load_track, 0, False, True)
             page.run_task(background_cover_fetcher)
             show_toast(f"loaded {len(playlist)} sigma tracks", ft.Icons.MUSIC_NOTE_ROUNDED, "#2595DB")
+            if home_visible:
+                refresh_home_view()
+                home_screen_layer.update()
         else:
             show_toast("u have nothinn", ft.Icons.MUSIC_OFF_ROUNDED, "#FFB84D")
-        
         page.update()
 
     file_picker.on_pick_folder = on_pick_folder
@@ -1234,8 +1276,19 @@ def main(page: ft.Page):
 
     def on_drag_update(e: ft.DragUpdateEvent):
         nonlocal drag_offset
-        if e.primary_delta is not None:
-            drag_offset += e.primary_delta
+        delta = getattr(e, "primary_delta", None)
+        if delta is None:
+            delta = getattr(e, "delta_x", None)
+        if delta is None:
+            ld = getattr(e, "local_delta", None)
+            if ld is not None:
+                delta = getattr(ld, "x", None)
+        if delta is None:
+            gd = getattr(e, "global_delta", None)
+            if gd is not None:
+                delta = getattr(gd, "x", None)
+        if delta is not None:
+            drag_offset += delta
             raw = drag_offset / 300
             max_stretch = 0.40
             damped = max_stretch * math.tanh(raw / max_stretch)
@@ -1257,6 +1310,20 @@ def main(page: ft.Page):
         elif drag_offset > threshold:
             switch_target = current_index - 1
             direction = -1
+        if switch_target is None:
+            vel = getattr(e, "primary_velocity", None)
+            if vel is None:
+                v = getattr(e, "velocity", None)
+                if v is None:
+                    v = getattr(e, "local_velocity", None)
+                vel = getattr(v, "x", None) if v is not None else None
+            if vel is not None and abs(vel) > 700:
+                if vel < 0:
+                    switch_target = current_index + 1
+                    direction = 1
+                else:
+                    switch_target = current_index - 1
+                    direction = -1
         drag_offset = 0.0
         if switch_target is not None:
             is_snapping_back = False
@@ -1533,20 +1600,36 @@ def main(page: ft.Page):
         ),
     )
 
-    def make_header_glass_btn(icon_name, tooltip_text: str, on_tap):
+    def make_header_glass_btn(icon_name, tooltip_text: str, on_tap, size: int = 40):
+        icon_size = 18 if size <= 36 else 20
+        br = 12 if size <= 36 else 14
         inner = ft.Container(
-            width=40, height=40,
-            border_radius=14,
+            width=size, height=size,
+            border_radius=br,
             bgcolor="#55141820",
             border=ft.Border.all(1, "#38FFFFFF"),
             alignment=ft.Alignment.CENTER,
             tooltip=tooltip_text,
             scale=1.0,
             animate_scale=ft.Animation(90, ft.AnimationCurve.EASE_OUT),
-            content=ft.Icon(icon_name, size=20, color="#F2FFFFFF"),
+            content=ft.Icon(icon_name, size=icon_size, color="#F2FFFFFF"),
         )
         return make_pressable(inner, on_tap, 0.97)
 
+    refresh_icon_container = ft.Container(
+        width=34, height=34,
+        border_radius=12,
+        bgcolor="#55141820",
+        border=ft.Border.all(1, "#38FFFFFF"),
+        alignment=ft.Alignment.CENTER,
+        tooltip="Refresh",
+        scale=1.0,
+        animate_scale=ft.Animation(90, ft.AnimationCurve.EASE_OUT),
+        animate_rotation=ft.Animation(400, ft.AnimationCurve.EASE_OUT),
+        content=ft.Icon(ft.Icons.REFRESH_ROUNDED, size=18, color="#F2FFFFFF"),
+    )
+    refresh_btn = make_pressable(refresh_icon_container, lambda e: page.run_task(manual_refresh), 0.97)
+    
     mini_art = ft.Image(
         src=PLACEHOLDER_IMG,
         width=44, height=44,
@@ -1839,6 +1922,7 @@ def main(page: ft.Page):
     def refresh_home_view():
         nonlocal home_fav_initialized
         accent = playlist[current_index]["accent_color"] if playlist else "#2595DB"
+        folder_pick_block.visible = not playlist
         sync_mini_player(update_text=True)
         carousel_cards = []
         for idx, trk in enumerate(playlist):
@@ -1931,6 +2015,79 @@ def main(page: ft.Page):
                 )
                 tiles.append(make_pressable(tile, _play_fav, 0.97))
             home_favorites_col.controls = tiles
+
+    refresh_busy = False
+    refresh_spin_angle = 0.0
+
+    async def _spin_refresh_icon():
+        nonlocal refresh_spin_angle
+        start = refresh_spin_angle
+        refresh_icon_container.animate_rotation = None
+        steps = 24
+        for i in range(1, steps + 1):
+            t = i / steps
+            eased = 1 - (1 - t) ** 3
+            refresh_icon_container.rotate = ft.Rotate(start + 6.283185307179586 * eased)
+            try:
+                refresh_icon_container.update()
+            except Exception:
+                pass
+            await asyncio.sleep(0.016)
+        refresh_spin_angle = start + 6.283185307179586
+
+    async def manual_refresh(e=None):
+        nonlocal refresh_busy, playlist, current_index
+        if refresh_busy:
+            return
+        refresh_busy = True
+        page.run_task(_spin_refresh_icon)
+        home_carousel_row.controls = [build_skeleton_card(205, 240, 22) for _ in range(3)]
+        home_favorites_col.controls = [build_skeleton_tile() for _ in range(3)]
+        home_screen_layer.update()
+        await asyncio.sleep(0.1)
+        try:
+            accent = playlist[current_index]["accent_color"] if playlist else "#2595DB"
+            if music_path and Path(music_path).exists():
+                if not is_desktop:
+                    await ensure_android_audio_permission()
+                old_path = playlist[current_index]["path"] if playlist else None
+                try:
+                    new_playlist = await asyncio.to_thread(scan_music_folder, music_path)
+                except Exception as ex:
+                    show_toast(f"uh oh stinky error {str(ex)[:50]}", ft.Icons.ERROR_OUTLINE_ROUNDED, "#FF6B6B")
+                    return
+                if new_playlist:
+                    playlist = new_playlist
+                    if old_path:
+                        for i, t in enumerate(playlist):
+                            if t["path"] == old_path:
+                                current_index = i
+                                break
+                        else:
+                            current_index = min(current_index, len(playlist) - 1)
+                    else:
+                        current_index = 0
+                        page.run_task(load_track, 0, False, True)
+                    page.run_task(background_cover_fetcher)
+                    show_toast(f"refreshed: {len(playlist)} sigma tracks", ft.Icons.REFRESH_ROUNDED, accent)
+                else:
+                    show_toast("u have nothinn", ft.Icons.MUSIC_OFF_ROUNDED, "#FFB84D")
+            refresh_home_view()
+            home_screen_layer.update()
+        finally:
+            refresh_busy = False
+
+    folder_pick_block = ft.Container(
+        visible=not playlist,
+        alignment=ft.Alignment.CENTER,
+        padding=20,
+        content=ft.FilledButton(
+            "Выбрать папку с музыкой",
+            icon=ft.Icons.FOLDER_OPEN_ROUNDED,
+            bgcolor="#2595DB",
+            on_click=lambda _: file_picker.get_directory_path(),
+        ),
+    )
     
     home_screen_layer = ft.Stack(
         expand=True,
@@ -1966,25 +2123,17 @@ def main(page: ft.Page):
                                     ),
                                     ft.Row(
                                         spacing=8,
+                                        vertical_alignment=ft.CrossAxisAlignment.START,
                                         controls=[
-                                            make_header_glass_btn(ft.Icons.TUNE_ROUNDED, "Preferences & Credits", open_settings_dialog),
-                                            make_header_glass_btn(ft.Icons.KEYBOARD_ARROW_DOWN_ROUNDED, "Back to Player", lambda _: page.run_task(close_home_view)),
+                                            refresh_btn,
+                                            make_header_glass_btn(ft.Icons.TUNE_ROUNDED, "Preferences & Credits", open_settings_dialog, 34),
+                                            make_header_glass_btn(ft.Icons.KEYBOARD_ARROW_DOWN_ROUNDED, "Back to Player", lambda _: page.run_task(close_home_view), 44),
                                         ],
                                     ),
                                 ],
                             ),
                             ft.Container(height=245, content=home_carousel_row),
-                            ft.Container(
-                                visible=not playlist,
-                                alignment=ft.Alignment.CENTER,
-                                padding=20,
-                                content=ft.FilledButton(
-                                    "Выбрать папку с музыкой",
-                                    icon=ft.Icons.FOLDER_OPEN_ROUNDED,
-                                    bgcolor="#2595DB",
-                                    on_click=lambda _: file_picker.get_directory_path(),
-                                ),
-                            ),
+                            folder_pick_block,
                             ft.Row(
                                 alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
                                 vertical_alignment=ft.CrossAxisAlignment.CENTER,
@@ -2223,12 +2372,30 @@ def main(page: ft.Page):
                     refresh_home_view()
                     home_screen_layer.update()
 
+    async def _android_startup_rescan():
+        nonlocal playlist
+        await ensure_android_audio_permission()
+        if playlist or not music_path or not Path(music_path).exists():
+            return
+        try:
+            playlist = await asyncio.to_thread(scan_music_folder, music_path)
+        except Exception:
+            return
+        if playlist:
+            page.run_task(load_track, 0, False, True)
+            page.run_task(background_cover_fetcher)
+            if home_visible:
+                refresh_home_view()
+                home_screen_layer.update()
+
     page.add(background_stack)
     page.run_task(bass_visualizer_loop)
     if playlist:
         page.run_task(load_track, 0, False, True)
         page.run_task(background_cover_fetcher)
-        #Холодный старт
-        page.run_task(open_home_view)
+    elif not is_desktop and music_path:
+        page.run_task(_android_startup_rescan)
+    #Холодный старт
+    page.run_task(open_home_view)
 
 ft.run(main)
