@@ -1135,6 +1135,57 @@ def main(page: ft.Page):
     file_picker = ft.FilePicker()
     page.services.append(file_picker)
 
+    music_import_dir = storage_dir / "music"
+    import_busy = False
+
+    def pick_music(e=None):
+        if is_desktop:
+            file_picker.get_directory_path()
+        else:
+            file_picker.pick_files(
+                allow_multiple=True,
+                file_type=ft.FilePickerFileType.AUDIO,
+                with_data=True,
+            )
+
+    async def _import_picked_files(files):
+        nonlocal import_busy, playlist, music_path
+        if import_busy or not files:
+            return
+        import_busy = True
+        try:
+            music_import_dir.mkdir(parents=True, exist_ok=True)
+            written = 0
+            for f in files:
+                data = getattr(f, "bytes", None)
+                if not data:
+                    continue
+                name = Path(getattr(f, "name", None) or "track").name
+                await asyncio.to_thread((music_import_dir / name).write_bytes, data)
+                written += 1
+            if not written:
+                show_toast("u have nothinn", ft.Icons.MUSIC_OFF_ROUNDED, "#FFB84D")
+                return
+            music_path = str(music_import_dir)
+            prefs["music_path"] = music_path
+            save_prefs()
+            playlist = await asyncio.to_thread(scan_music_folder, music_path)
+            if playlist:
+                page.run_task(load_track, 0, False, True)
+                page.run_task(background_cover_fetcher)
+                show_toast(f"loaded {len(playlist)} sigma tracks", ft.Icons.MUSIC_NOTE_ROUNDED, "#2595DB")
+                if home_visible:
+                    refresh_home_view()
+                    home_screen_layer.update()
+            else:
+                show_toast("u have nothinn", ft.Icons.MUSIC_OFF_ROUNDED, "#FFB84D")
+            page.update()
+        finally:
+            import_busy = False
+
+    def on_pick_files(e):
+        page.run_task(_import_picked_files, getattr(e, "files", None) or [])
+
     def on_pick_folder(e):
         if not e.path:
             return
@@ -1164,6 +1215,8 @@ def main(page: ft.Page):
         page.update()
 
     file_picker.on_pick_folder = on_pick_folder
+    file_picker.on_result = on_pick_files
+    file_picker.on_pick_files = on_pick_files
 
     async def load_track(index: int, auto_play: bool = True, instant_text: bool = False, direction=None):
         nonlocal current_index, track_duration_ms, bass_envelope, synced_lyrics, current_lyric_idx, last_known_pos_ms, is_track_loading, load_seq
@@ -2082,10 +2135,10 @@ def main(page: ft.Page):
         alignment=ft.Alignment.CENTER,
         padding=20,
         content=ft.FilledButton(
-            "Выбрать папку с музыкой",
+            "Выбрать папку с музыкой" if is_desktop else "Выбрать треки",
             icon=ft.Icons.FOLDER_OPEN_ROUNDED,
             bgcolor="#2595DB",
-            on_click=lambda _: file_picker.get_directory_path(),
+            on_click=pick_music,
         ),
     )
     
