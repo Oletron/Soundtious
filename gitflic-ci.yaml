@@ -1,0 +1,29 @@
+stages:
+  - build
+
+build-apk:
+  stage: build
+  image: python:3.10
+  before_script:
+    - apt-get update && apt-get install -y git curl unzip xz-utils
+    - curl -LO https://storage.googleapis.com/flutter_infra_release/releases/stable/linux/flutter_linux_3.27.4-stable.tar.xz
+    - tar xf flutter_linux_3.27.4-stable.tar.xz
+    - export PATH="$PWD/flutter/bin:$PATH"
+    - git config --global --add safe.directory "$PWD/flutter"
+    - mkdir -p /opt/android-sdk/cmdline-tools
+    - curl -LO https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip
+    - unzip commandlinetools-linux-11076708_latest.zip -d /opt/android-sdk/cmdline-tools
+    - mv /opt/android-sdk/cmdline-tools/cmdline-tools /opt/android-sdk/cmdline-tools/latest
+    - export ANDROID_HOME=/opt/android-sdk
+    - export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
+    - yes | sdkmanager --licenses || true
+    - sdkmanager "platform-tools" "platforms;android-34" "build-tools;34.0.0"
+    - pip install flet certifi Pillow mutagen requests
+  script:
+    - flet build apk
+  artifacts:
+    paths:
+      - build/apk/
+    expire_in: 30 days
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main"
