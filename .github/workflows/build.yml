@@ -35,7 +35,7 @@ jobs:
         run: |
           cat > pyproject.toml << 'EOF'
           [project]
-          name = "soundcious"
+          name = "Soundcious"
           version = "0.1.0"
           requires-python = ">=3.10"
           dependencies = [
@@ -63,10 +63,10 @@ jobs:
         run: yes | flutter doctor --android-licenses || true
           
       - name: Build APK
-        run: printf "y\ny\n" | flet build apk --target-platform android-arm64
-          
+        run: printf "y\ny\n" | flet build apk --split-per-abi
+
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: soundcious-apk
-          path: build/apk/*.apk
+          name: Soundcious-apk-arm64
+          path: build/apk/arm64-v8a/*.apk
