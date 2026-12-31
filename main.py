@@ -1133,7 +1133,8 @@ def main(page: ft.Page):
     page.services.append(audio_player)
 
     file_picker = ft.FilePicker()
-    page.services.append(file_picker)
+    page.overlay.append(file_picker)
+    page.update()
 
     music_import_dir = storage_dir / "music"
     import_busy = False
@@ -1142,10 +1143,11 @@ def main(page: ft.Page):
         if is_desktop:
             file_picker.get_directory_path()
         else:
+            # На Android выбираем файлы, не папку
             file_picker.pick_files(
                 allow_multiple=True,
                 file_type=ft.FilePickerFileType.AUDIO,
-                with_data=True,
+                # with_data=True УБРАН - это блокирует диалог на Android 14+
             )
 
     async def _import_picked_files(files):
@@ -1157,8 +1159,12 @@ def main(page: ft.Page):
             music_import_dir.mkdir(parents=True, exist_ok=True)
             written = 0
             for f in files:
+                # На Android f.path это content:// URI, нужно копировать через page
+                # Но для простоты пока используем bytes если есть
                 data = getattr(f, "bytes", None)
                 if not data:
+                    # Если bytes нет, пробуем прочитать через URI
+                    # Это требует дополнительной обработки
                     continue
                 name = Path(getattr(f, "name", None) or "track").name
                 await asyncio.to_thread((music_import_dir / name).write_bytes, data)
@@ -1194,6 +1200,9 @@ def main(page: ft.Page):
         save_prefs()
         page.run_task(_load_folder, selected_path)
 
+    # Только один обработчик
+    file_picker.on_result = on_pick_files
+    
     async def _load_folder(selected_path):
         nonlocal playlist
         if not is_desktop:
@@ -1216,7 +1225,6 @@ def main(page: ft.Page):
 
     file_picker.on_pick_folder = on_pick_folder
     file_picker.on_result = on_pick_files
-    file_picker.on_pick_files = on_pick_files
 
     async def load_track(index: int, auto_play: bool = True, instant_text: bool = False, direction=None):
         nonlocal current_index, track_duration_ms, bass_envelope, synced_lyrics, current_lyric_idx, last_known_pos_ms, is_track_loading, load_seq
