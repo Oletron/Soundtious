@@ -29,7 +29,7 @@ jobs:
           df -h
           
       - name: Install deps
-        run: pip install flet==1.2.3 certifi Pillow mutagen requests numpy soundfile
+        run: pip install flet==1.2.3 flet-audio certifi Pillow mutagen requests numpy soundfile
           
       - name: pyproject
         run: |
@@ -63,7 +63,7 @@ jobs:
         run: yes | flutter doctor --android-licenses || true
           
       - name: Build APK
-        run: printf "y\ny\n" | flet build apk
+        run: printf "y\ny\n" | flet build apk --target-platform android-arm64
           
       - name: Upload APK
         uses: actions/upload-artifact@v4
