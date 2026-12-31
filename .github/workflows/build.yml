@@ -40,6 +40,7 @@ jobs:
           requires-python = ">=3.10"
           dependencies = [
               "flet==1.2.3",
+              "flet-audio",
               "certifi",
               "Pillow",
               "mutagen",
@@ -68,5 +69,5 @@ jobs:
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: Soundcious-apk-arm64
-          path: build/apk/arm64-v8a/*.apk
+          name: Soundcious-apk
+          path: build/apk/**/*.apk
