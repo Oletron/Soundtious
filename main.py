@@ -1133,22 +1133,18 @@ def main(page: ft.Page):
     page.services.append(audio_player)
 
     file_picker = ft.FilePicker()
-    page.overlay.append(file_picker)
     page.update()
 
     music_import_dir = storage_dir / "music"
     import_busy = False
 
-    def pick_music(e=None):
-        if is_desktop:
-            file_picker.get_directory_path()
-        else:
-            # На Android выбираем файлы, не папку
-            file_picker.pick_files(
-                allow_multiple=True,
-                file_type=ft.FilePickerFileType.AUDIO,
-                # with_data=True УБРАН - это блокирует диалог на Android 14+
-            )
+    async def pick_music(e=None):
+        files = await file_picker.pick_files(
+            allow_multiple=True,
+            file_type=ft.FilePickerFileType.AUDIO,
+            with_data=True,
+        )
+        page.run_task(_import_picked_files, files or [])
 
     async def _import_picked_files(files):
         nonlocal import_busy, playlist, music_path
@@ -1202,7 +1198,7 @@ def main(page: ft.Page):
 
     # Только один обработчик
     file_picker.on_result = on_pick_files
-    
+
     async def _load_folder(selected_path):
         nonlocal playlist
         if not is_desktop:
@@ -1222,9 +1218,6 @@ def main(page: ft.Page):
         else:
             show_toast("u have nothinn", ft.Icons.MUSIC_OFF_ROUNDED, "#FFB84D")
         page.update()
-
-    file_picker.on_pick_folder = on_pick_folder
-    file_picker.on_result = on_pick_files
 
     async def load_track(index: int, auto_play: bool = True, instant_text: bool = False, direction=None):
         nonlocal current_index, track_duration_ms, bass_envelope, synced_lyrics, current_lyric_idx, last_known_pos_ms, is_track_loading, load_seq

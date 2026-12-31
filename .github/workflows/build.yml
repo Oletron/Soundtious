@@ -17,7 +17,7 @@ jobs:
           
       - uses: subosito/flutter-action@v2
         with:
-          flutter-version: '3.27.4'
+          flutter-version: '3.50.4'
           cache: true
           
       - name: Free disk space
@@ -28,21 +28,18 @@ jobs:
           sudo rm -rf /opt/hostedtoolcache/CodeQL
           df -h
           
-      - name: Install dependencies
-        run: |
-          pip install flet flet_audio certifi Pillow mutagen requests numpy soundfile
+      - name: Install deps
+        run: pip install flet==1.2.3 certifi Pillow mutagen requests numpy soundfile
           
-      - name: Fix pyproject.toml
+      - name: pyproject
         run: |
           cat > pyproject.toml << 'EOF'
           [project]
           name = "soundcious"
           version = "0.1.0"
-          description = "Local music player"
           requires-python = ">=3.10"
           dependencies = [
-              "flet>=1.1.4",
-              "flet_audio",
+              "flet==1.2.3",
               "certifi",
               "Pillow",
               "mutagen",
@@ -50,10 +47,8 @@ jobs:
               "numpy",
               "soundfile",
           ]
-          
           [tool.flet.android]
           min_sdk_version = 26
-          
           [tool.flet.android.permission]
           "android.permission.READ_MEDIA_AUDIO" = true
           "android.permission.READ_EXTERNAL_STORAGE" = true
@@ -64,13 +59,11 @@ jobs:
           "android.permission.POST_NOTIFICATIONS" = true
           EOF
           
-      - name: Accept Android licenses
-        run: |
-          yes | flutter doctor --android-licenses || true
+      - name: Licenses
+        run: yes | flutter doctor --android-licenses || true
           
       - name: Build APK
-        run: |
-          printf "y\ny\n" | flet build apk --split-per-abi || true
+        run: printf "y\ny\n" | flet build apk
           
       - name: Upload APK
         uses: actions/upload-artifact@v4
