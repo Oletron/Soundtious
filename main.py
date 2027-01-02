@@ -14,6 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import flet as ft
 import flet_audio as fta
+from flet_media_library import MediaLibrary
 from metadatahelper import scan_music_folder, extract_bass_envelope, fetch_lyrics, has_cached_lyrics, resolve_missing_cover, guess_missing_artist
 from media_bridge import MediaBridge
 
@@ -871,30 +872,30 @@ def main(page: ft.Page):
 
     text_slot_a = ft.Container(
         left=0, top=0, right=0, bottom=0,
-        alignment=ft.Alignment.CENTER_LEFT,
         offset=ft.Offset(0, 0),
         opacity=1.0,
         animate_offset=ft.Animation(260, ft.AnimationCurve.EASE_OUT_CUBIC),
         animate_opacity=ft.Animation(220, ft.AnimationCurve.EASE_OUT),
         content=ft.Column(
-            tight=True,
+            tight=False,
+            alignment=ft.MainAxisAlignment.CENTER,
             horizontal_alignment=ft.CrossAxisAlignment.START,
             spacing=2,
-            controls=[title_slot_a, artist_line_a],  # <-- изменил
+            controls=[title_slot_a, artist_line_a],
         ),
     )
     text_slot_b = ft.Container(
         left=0, top=0, right=0, bottom=0,
-        alignment=ft.Alignment.CENTER_LEFT,
         offset=ft.Offset(1.15, 0),
         opacity=0.0,
         animate_offset=ft.Animation(260, ft.AnimationCurve.EASE_OUT_CUBIC),
         animate_opacity=ft.Animation(220, ft.AnimationCurve.EASE_OUT),
         content=ft.Column(
-            tight=True,
+            tight=False,
+            alignment=ft.MainAxisAlignment.CENTER,
             horizontal_alignment=ft.CrossAxisAlignment.START,
             spacing=2,
-            controls=[title_slot_b, artist_line_b],  # <-- изменил
+            controls=[title_slot_b, artist_line_b],
         ),
     )
     track_text_slot = "A"
@@ -1313,7 +1314,7 @@ def main(page: ft.Page):
                     sm_glow_scale += (tgt_g_scale - sm_glow_scale) * 0.6
                     sm_glow_op_blue += (tgt_g_op_blue - sm_glow_op_blue) * 0.6
                     sm_glow_op_cyan += (tgt_g_op_cyan - sm_glow_op_cyan) * 0.6
-                    sm_lyrics_energy += (energy - sm_lyrics_energy) * 0.30
+                    sm_lyrics_energy += (energy - sm_lyrics_energy) * 0.4
                     tgt_lyr_op = min(0.75, 0.15 + sm_lyrics_energy * 0.65)
                     sm_lyrics_bg_op += (tgt_lyr_op - sm_lyrics_bg_op) * 0.20
                     if full_lyrics_visible:
@@ -1366,10 +1367,22 @@ def main(page: ft.Page):
     )
     page.services.append(audio_player)
 
+    media_lib = MediaLibrary()
+    page.services.append(media_lib)
+
     file_picker = ft.FilePicker()
     page.update()
 
     async def pick_folder(e=None):
+        if not is_desktop:
+            try:
+                status = await media_lib.request_permissions(["audio"])
+                ok = getattr(status, "all_granted", False) or getattr(status, "any_limited", False)
+                if not ok:
+                    show_toast("dawg accept the prompt", ft.Icons.LOCK_OUTLINE_ROUNDED, "#FF6B6B")
+                    return
+            except Exception as ex:
+                print(f"[MEDIA_LIB] permission error: {ex}")
         selected = await file_picker.get_directory_path()
         if not selected:
             return
@@ -1710,8 +1723,10 @@ def main(page: ft.Page):
     )
 
     title_header_row = ft.Container(
-        padding=ft.Padding.only(left=20, right=20, top=0, bottom=0),
+        expand=True,
+        padding=ft.Padding.only(left=12, right=8, top=0, bottom=0),
         content=ft.Row(
+            spacing=0,
             alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
             vertical_alignment=ft.CrossAxisAlignment.CENTER,
             controls=[
@@ -1720,13 +1735,12 @@ def main(page: ft.Page):
                     height=72,
                     clip_behavior=ft.ClipBehavior.HARD_EDGE,
                     content=ft.Stack(
-                        expand=True,
+                        fit=ft.StackFit.EXPAND,
                         alignment=ft.Alignment.CENTER_LEFT,
                         controls=[text_slot_a, text_slot_b],
                     ),
                 ),
                 ft.Container(
-                    margin=ft.Margin.only(left=20),
                     content=fav_btn,
                 ),
             ],
@@ -2596,7 +2610,7 @@ def main(page: ft.Page):
         width=VINYL_COVER_SIZE,
         height=VINYL_COVER_SIZE,
         border_radius=VINYL_COVER_SIZE // 2,
-        bgcolor="#99000000",   # затемнение обложки (~60% чёрного)
+        bgcolor="#BF000000",   # затемнение обложки (~75% чёрного)
     )
 
     vinyl_spindle = ft.Container(
@@ -2624,7 +2638,7 @@ def main(page: ft.Page):
             begin=ft.Alignment.TOP_LEFT,
             end=ft.Alignment.BOTTOM_RIGHT,
             stops=[0.0, 0.40, 0.47, 0.53, 0.60, 1.0],
-            colors=["#00FFFFFF", "#00FFFFFF", "#2AFFFFFF", "#3AFFFFFF", "#00FFFFFF", "#00FFFFFF"],
+            colors=["#00FFFFFF", "#00FFFFFF", "#14FFFFFF", "#1EFFFFFF", "#00FFFFFF", "#00FFFFFF"],
         ),
     )
 
@@ -2782,6 +2796,30 @@ def main(page: ft.Page):
             pass
         page.run_task(_animate_line_size, i, t)
 
+    def _normalize_lyric_color(hex_str: str) -> str:
+        try:
+            if not hex_str:
+                return "#FFFFFFFF"
+            h = hex_str.lstrip("#")
+            if len(h) < 6:
+                return "#FFFFFFFF"
+            r = int(h[0:2], 16)
+            g = int(h[2:4], 16)
+            b = int(h[4:6], 16)
+        except Exception:
+            return "#FFFFFFFF"
+        lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255.0
+        if lum < 0.08:
+            return "#FFFFFFFF"
+        target = 0.80
+        if lum >= target:
+            return f"#FF{r:02X}{g:02X}{b:02X}"
+        t = (target - lum) / (1.0 - lum)
+        nr = int(round(r + (255 - r) * t))
+        ng = int(round(g + (255 - g) * t))
+        nb = int(round(b + (255 - b) * t))
+        return f"#FF{nr:02X}{ng:02X}{nb:02X}"
+    
     def build_full_lyrics_lines():
         nonlocal full_lyrics_active_idx, full_lyrics_scrolled_idx
         full_lyrics_lines.clear()
@@ -2803,12 +2841,17 @@ def main(page: ft.Page):
                 )
             )
             return
+        accent_raw = "#FFFFFFFF"
+        if playlist:
+            accent_raw = playlist[current_index].get("accent_color") or "#FFFFFFFF"
+        lyric_color = _normalize_lyric_color(accent_raw)
+
         for i, (ts_ms, text) in enumerate(synced_lyrics):
             t = ft.Text(
                 value=text or "•••",
                 size=FULL_LYRIC_BASE_SIZE,
                 weight=ft.FontWeight.W_700,
-                color="#FFFFFFFF",
+                color=lyric_color,
                 text_align=ft.TextAlign.LEFT,
                 opacity=0.42,
                 animate_opacity=ft.Animation(240, ft.AnimationCurve.EASE_OUT),

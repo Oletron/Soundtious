@@ -12,6 +12,7 @@ dependencies = [
     "requests",
     "numpy",
     "soundfile",
+    "flet-media-library",
 ]
 
 [tool.flet.android]
