@@ -33,7 +33,8 @@ jobs:
           
       - name: pyproject
         run: |
-          cat > pyproject.toml << 'EOF'
+          FLUTTER_PKG_PATH=$(python -c "import flet_media_library, os; print(os.path.join(os.path.dirname(flet_media_library.__file__), 'src', 'flutter', 'flet_media_library'))")
+          cat > pyproject.toml << EOF
           [project]
           name = "Soundcious"
           version = "0.1.0"
@@ -47,9 +48,13 @@ jobs:
               "requests",
               "numpy",
               "soundfile",
+              "flet-media-library",
           ]
+          [tool.flet]
+          source_packages = ["${FLUTTER_PKG_PATH}"]
           [tool.flet.android]
           min_sdk_version = 26
+          extract_packages = ["flet_media_library"]
           [tool.flet.android.permission]
           "android.permission.READ_MEDIA_AUDIO" = true
           "android.permission.READ_EXTERNAL_STORAGE" = true
@@ -62,10 +67,25 @@ jobs:
           
       - name: Licenses
         run: yes | flutter doctor --android-licenses || true
-          
-      - name: Build APK
-        run: printf "y\ny\n" | flet build apk --split-per-abi
+        
+      - name: Check flet-media-library
+        run: |
+          python -c "import flet_media_library; print('OK:', flet_media_library.__file__)"
+          pip show flet-media-library
 
+      - name: Check flet build options
+        run: flet build apk --help | grep -i source-packages || echo "FLAG NOT SUPPORTED"
+
+      - name: Clean build
+        run: rm -rf build
+
+      - name: Build APK
+        run: |
+          FLUTTER_PKG_PATH=$(python -c "import flet_media_library, os; print(os.path.join(os.path.dirname(flet_media_library.__file__), 'src', 'flutter', 'flet_media_library'))")
+          echo "=== PATH: $FLUTTER_PKG_PATH ==="
+          ls -la "$FLUTTER_PKG_PATH" 2>&1 | head -20
+          printf "y\ny\n" | flet build apk --split-per-abi --source-packages "$FLUTTER_PKG_PATH"
+          
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:

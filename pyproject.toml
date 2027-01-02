@@ -15,11 +15,9 @@ dependencies = [
     "flet-media-library",
 ]
 
-[tool.flet]
-source_packages = ["flet_media_library"]
-
 [tool.flet.android]
 min_sdk_version = 26
+extract_packages = ["flet_media_library"]
 
 [tool.flet.android.permission]
 "android.permission.READ_MEDIA_AUDIO" = true
