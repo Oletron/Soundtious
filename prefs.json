@@ -1,4 +1,216 @@
 {
   "left_handed": false,
-  "reactivity": true
+  "reactivity": true,
+  "music_path": "D:\\OLETRON\\PythonProjects\\SoundtiousTemp\\Music",
+  "artist_guesses": {
+    "C:\\Users\\\u041f\u043e\u043b\u0438\u043d\u0430\\Downloads\\Songs\\cartel-song.mp3": {
+      "name": "Cheater Whitey SC",
+      "state": "pending"
+    },
+    "C:\\Users\\\u041f\u043e\u043b\u0438\u043d\u0430\\Downloads\\angry-birds-laugh.mp3": {
+      "name": "",
+      "state": "notfound",
+      "v": 3
+    },
+    "C:\\Users\\\u041f\u043e\u043b\u0438\u043d\u0430\\Downloads\\audio.mp3": {
+      "name": "",
+      "state": "notfound",
+      "v": 3
+    },
+    "C:\\Users\\\u041f\u043e\u043b\u0438\u043d\u0430\\Downloads\\slysh-1.mp3": {
+      "name": "",
+      "state": "notfound",
+      "v": 3
+    },
+    "C:\\Users\\\u041f\u043e\u043b\u0438\u043d\u0430\\Downloads\\tak-my-tebe-i-poverili-arbuznyi-ebaka.mp3": {
+      "name": "",
+      "state": "notfound",
+      "v": 3
+    },
+    "C:\\Users\\\u041f\u043e\u043b\u0438\u043d\u0430\\Downloads\\Python-3.8.20\\Lib\\test\\audiodata\\pluck-pcm16.wav": {
+      "name": "",
+      "state": "notfound",
+      "v": 3
+    },
+    "C:\\Users\\\u041f\u043e\u043b\u0438\u043d\u0430\\Downloads\\Python-3.8.20\\Lib\\test\\audiodata\\pluck-pcm24.wav": {
+      "name": "",
+      "state": "notfound",
+      "v": 3
+    },
+    "C:\\Users\\\u041f\u043e\u043b\u0438\u043d\u0430\\Downloads\\Python-3.8.20\\Lib\\test\\audiodata\\pluck-pcm32.wav": {
+      "name": "",
+      "state": "notfound",
+      "v": 3
+    },
+    "C:\\Users\\\u041f\u043e\u043b\u0438\u043d\u0430\\Downloads\\Python-3.8.20\\Lib\\test\\audiodata\\pluck-pcm8.wav": {
+      "name": "",
+      "state": "notfound",
+      "v": 3
+    },
+    "C:\\Users\\\u041f\u043e\u043b\u0438\u043d\u0430\\Downloads\\Python-3.8.20\\Lib\\test\\sndhdrdata\\sndhdr.wav": {
+      "name": "",
+      "state": "notfound",
+      "v": 3
+    },
+    "C:\\Users\\\u041f\u043e\u043b\u0438\u043d\u0430\\Downloads\\Songs\\funny-thai-song-bgm.mp3": {
+      "name": "",
+      "state": "notfound",
+      "v": 3
+    },
+    "C:\\Users\\\u041f\u043e\u043b\u0438\u043d\u0430\\Downloads\\Songs\\Gachi Mane \u2014 \u0410\u043a\u0438\u043c \u0410\u043f\u0430\u0447\u0435\u0432 \u2014 \u041b\u0435\u0442\u043e \u0438 \u0410\u0440\u0431\u0430\u043b\u0435\u0442\u044b (Gachi Remix by GachiMane69) (www.lightaudio.ru).mp3": {
+      "name": "",
+      "state": "notfound",
+      "v": 3
+    },
+    "C:\\Users\\\u041f\u043e\u043b\u0438\u043d\u0430\\Downloads\\Songs\\Natan & \u0413\u0430\u043d\u0432\u0435\u0441\u0442 \u2014 \u0410\u043d\u0430\u043d\u0430\u0441\u043e\u0432\u044b\u0439 \u0441\u0438\u0440\u043e\u043f _ Gachi Remix _ (right version by harvest trip) (www.lightaudio.ru).mp3": {
+      "name": "",
+      "state": "notfound",
+      "v": 3
+    },
+    "C:\\Users\\\u041f\u043e\u043b\u0438\u043d\u0430\\Downloads\\Songs\\podlaia-muzyka.mp3": {
+      "name": "",
+      "state": "notfound",
+      "v": 3
+    },
+    "C:\\Users\\\u041f\u043e\u043b\u0438\u043d\u0430\\Downloads\\Songs\\shadowraze \u2014 showdown\u3010RIGHT VERSION\u3011 Gachi Remix (www.lightaudio.ru).mp3": {
+      "name": "",
+      "state": "notfound",
+      "v": 3
+    },
+    "C:\\Users\\\u041f\u043e\u043b\u0438\u043d\u0430\\Downloads\\Songs\\STOP.mp3": {
+      "name": "",
+      "state": "notfound",
+      "v": 3
+    },
+    "C:\\Users\\\u041f\u043e\u043b\u0438\u043d\u0430\\Downloads\\Songs\\sounds\\1-108.mp3": {
+      "name": "",
+      "state": "notfound",
+      "v": 3
+    },
+    "C:\\Users\\\u041f\u043e\u043b\u0438\u043d\u0430\\Downloads\\Songs\\sounds\\annihilation-the-alien.mp3": {
+      "name": "",
+      "state": "notfound",
+      "v": 3
+    },
+    "C:\\Users\\\u041f\u043e\u043b\u0438\u043d\u0430\\Downloads\\Songs\\sounds\\bear-5-scream.mp3": {
+      "name": "",
+      "state": "notfound",
+      "v": 3
+    },
+    "C:\\Users\\\u041f\u043e\u043b\u0438\u043d\u0430\\Downloads\\Songs\\sounds\\blyyaaaaaaaaaaaat.mp3": {
+      "name": "",
+      "state": "notfound",
+      "v": 3
+    },
+    "C:\\Users\\\u041f\u043e\u043b\u0438\u043d\u0430\\Downloads\\Songs\\sounds\\diadia-zloi1.mp3": {
+      "name": "",
+      "state": "notfound",
+      "v": 3
+    },
+    "C:\\Users\\\u041f\u043e\u043b\u0438\u043d\u0430\\Downloads\\Songs\\sounds\\donat_hUc91yy.mp3": {
+      "name": "",
+      "state": "notfound",
+      "v": 3
+    },
+    "C:\\Users\\\u041f\u043e\u043b\u0438\u043d\u0430\\Downloads\\Songs\\sounds\\gipno-dens-hypnodancer-meme.mp3": {
+      "name": "",
+      "state": "notfound",
+      "v": 3
+    },
+    "C:\\Users\\\u041f\u043e\u043b\u0438\u043d\u0430\\Downloads\\Songs\\sounds\\hi-hi-hi-ha-clash-royale.mp3": {
+      "name": "",
+      "state": "notfound",
+      "v": 3
+    },
+    "C:\\Users\\\u041f\u043e\u043b\u0438\u043d\u0430\\Downloads\\Songs\\sounds\\ia-tut-poschital-tsyferki-prikinul.mp3": {
+      "name": "",
+      "state": "notfound",
+      "v": 3
+    },
+    "C:\\Users\\\u041f\u043e\u043b\u0438\u043d\u0430\\Downloads\\Songs\\sounds\\kazhetsia-ia-blizok-k-razgadke.mp3": {
+      "name": "",
+      "state": "notfound",
+      "v": 3
+    },
+    "C:\\Users\\\u041f\u043e\u043b\u0438\u043d\u0430\\Downloads\\Songs\\sounds\\mi-bombo-duolingo.mp3": {
+      "name": "",
+      "state": "notfound",
+      "v": 3
+    },
+    "C:\\Users\\\u041f\u043e\u043b\u0438\u043d\u0430\\Downloads\\Songs\\sounds\\nasha-zadacha-eto-raznymi-skhemami.mp3": {
+      "name": "",
+      "state": "notfound",
+      "v": 3
+    },
+    "C:\\Users\\\u041f\u043e\u043b\u0438\u043d\u0430\\Downloads\\Songs\\sounds\\net-idi-na.mp3": {
+      "name": "",
+      "state": "notfound",
+      "v": 3
+    },
+    "C:\\Users\\\u041f\u043e\u043b\u0438\u043d\u0430\\Downloads\\Songs\\sounds\\phqi4nmu.mp3": {
+      "name": "",
+      "state": "notfound",
+      "v": 3
+    },
+    "C:\\Users\\\u041f\u043e\u043b\u0438\u043d\u0430\\Downloads\\Songs\\sounds\\s-pisiunom-blin-poigrai.mp3": {
+      "name": "",
+      "state": "notfound",
+      "v": 3
+    },
+    "C:\\Users\\\u041f\u043e\u043b\u0438\u043d\u0430\\Downloads\\Songs\\sounds\\s1mple-edit-bankomat_TGXckY5 (1).mp3": {
+      "name": "",
+      "state": "notfound",
+      "v": 3
+    },
+    "C:\\Users\\\u041f\u043e\u043b\u0438\u043d\u0430\\Downloads\\Songs\\sounds\\slysh-1.mp3": {
+      "name": "",
+      "state": "notfound",
+      "v": 3
+    },
+    "C:\\Users\\\u041f\u043e\u043b\u0438\u043d\u0430\\Downloads\\Songs\\sounds\\sova-na-skakalke.mp3": {
+      "name": "",
+      "state": "notfound",
+      "v": 3
+    },
+    "C:\\Users\\\u041f\u043e\u043b\u0438\u043d\u0430\\Downloads\\Songs\\sounds\\tvoio-mnenie-mne-nenenene.mp3": {
+      "name": "",
+      "state": "notfound",
+      "v": 3
+    },
+    "C:\\Users\\\u041f\u043e\u043b\u0438\u043d\u0430\\Downloads\\Songs\\sounds\\ty-chto-mne-seichas-skazal.mp3": {
+      "name": "",
+      "state": "notfound",
+      "v": 3
+    },
+    "C:\\Users\\\u041f\u043e\u043b\u0438\u043d\u0430\\Downloads\\Songs\\sounds\\vykliuchi-ego-na-i.mp3": {
+      "name": "",
+      "state": "notfound",
+      "v": 3
+    },
+    "C:\\Users\\\u041f\u043e\u043b\u0438\u043d\u0430\\Downloads\\Telegram Desktop\\4x4.mp3": {
+      "name": "",
+      "state": "notfound",
+      "v": 3
+    },
+    "C:\\Users\\\u041f\u043e\u043b\u0438\u043d\u0430\\Downloads\\Telegram Desktop\\audio (2).mp3": {
+      "name": "",
+      "state": "notfound",
+      "v": 3
+    },
+    "C:\\Users\\\u041f\u043e\u043b\u0438\u043d\u0430\\Downloads\\Telegram Desktop\\audio.mp3": {
+      "name": "",
+      "state": "notfound",
+      "v": 3
+    },
+    "C:\\Users\\\u041f\u043e\u043b\u0438\u043d\u0430\\Downloads\\Telegram Desktop\\\u041d\u043e\u0432\u044b\u0439 \u041c\u0435\u0440\u0438\u043d.mp3": {
+      "name": "MORGENSHTERN",
+      "state": "confirmed",
+      "v": 3
+    },
+    "C:\\Users\\\u041f\u043e\u043b\u0438\u043d\u0430\\Downloads\\Songs\\ADessa \u2014 \u0416\u0435\u043d\u0449\u0438\u043d\u0430 \u044f \u043d\u0435 \u0442\u0430\u043d\u0446\u0443\u044e Right version Gachi remix (www.lightaudio.ru).mp3": {
+      "name": "",
+      "state": "notfound",
+      "v": 3
+    }
+  }
 }

@@ -4,9 +4,14 @@ version = "0.1.0"
 description = "sigma skibidi gyatt kai cenat fresh swag player bam bam bam cool shakey song haha yes"
 requires-python = ">=3.10"
 dependencies = [
-    "flet>=1.1.4",
-    "flet_audio",
+    "flet==1.2.3",
+    "flet-audio",
     "certifi",
+    "Pillow",
+    "mutagen",
+    "requests",
+    "numpy",
+    "soundfile",
 ]
 
 [tool.flet.android]
@@ -15,6 +20,7 @@ min_sdk_version = 26
 [tool.flet.android.permission]
 "android.permission.READ_MEDIA_AUDIO" = true
 "android.permission.READ_EXTERNAL_STORAGE" = true
+"android.permission.WRITE_EXTERNAL_STORAGE" = true
 "android.permission.WAKE_LOCK" = true
 "android.permission.FOREGROUND_SERVICE" = true
 "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" = true

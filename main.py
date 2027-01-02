@@ -14,11 +14,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import flet as ft
 import flet_audio as fta
-from metadatahelper import scan_music_folder, extract_bass_envelope, fetch_lyrics, has_cached_lyrics, resolve_missing_cover
+from metadatahelper import scan_music_folder, extract_bass_envelope, fetch_lyrics, has_cached_lyrics, resolve_missing_cover, guess_missing_artist
 from media_bridge import MediaBridge
 
 ASSETS_DIR = Path(__file__).resolve().parent / "assets"
 PLACEHOLDER_IMG = str(ASSETS_DIR / "placeholder.jpg")
+GUESS_VERSION = 3
 
 #lil settings
 awaitLyric = [""]
@@ -121,16 +122,34 @@ def main(page: ft.Page):
             pass
 
     prefs: dict = load_prefs()
+    prefs.setdefault("artist_guesses", {})
 
+    def scan_library(path):
+        tracks = scan_music_folder(path)
+        for t in tracks:
+            rec = prefs["artist_guesses"].get(t["path"])
+            if not rec:
+                continue
+            if rec.get("state") == "notfound" and rec.get("v", 1) < GUESS_VERSION:
+                continue
+            t["artist_guess_done"] = True
+            if rec["state"] == "rejected":
+                t["artist"] = "Unknown Artist"
+                t["artist_guess_rejected"] = True
+            elif rec["state"] != "notfound":
+                t["artist"] = rec["name"]
+                t["artist_guessed"] = rec["state"] == "pending"
+        return tracks
     #гибрид
     DESKTOP_MUSIC = "D:/OLETRON/PythonProjects/SoundtiousTemp/Music"
     is_desktop = page.platform in (ft.PagePlatform.WINDOWS, ft.PagePlatform.MACOS, ft.PagePlatform.LINUX)
+    saved_music = prefs.get("music_path", "")
     if is_desktop:
-        music_path = DESKTOP_MUSIC
+        music_path = saved_music or DESKTOP_MUSIC
     else:
-        music_path = resolve_android_folder(prefs.get("music_path", ""))
-    playlist = scan_music_folder(music_path) if music_path and Path(music_path).exists() else []
-    
+        music_path = resolve_android_folder(saved_music)
+    playlist = scan_library(music_path) if music_path and Path(music_path).exists() else []
+
     current_index = 0
     load_seq = 0
     carousel_lock = asyncio.Lock()
@@ -264,7 +283,7 @@ def main(page: ft.Page):
         try:
             favs_file.write_text(json.dumps(list(favorites), ensure_ascii=False, indent=2), encoding="utf-8")
         except Exception as e:
-            show_toast(f"Failed to save favorites: {e}", ft.Icons.ERROR_OUTLINE_ROUNDED, "#FF6B6B")
+            show_toast(f"uh tf it didnt save cuz {e}", ft.Icons.ERROR_OUTLINE_ROUNDED, "#FF6B6B")
 
     favorites: set[str] = load_favorites()
     toast_token = 0
@@ -378,7 +397,7 @@ def main(page: ft.Page):
         gradient=ft.LinearGradient(
             begin=ft.Alignment.TOP_CENTER,
             end=ft.Alignment.BOTTOM_CENTER,
-            colors=["#66000000", "#E60A0A0A", "#FF050505"],
+            colors=["#4D000000", "#990A0A0A", "#F2050505"],
         ),
     )
 
@@ -425,10 +444,11 @@ def main(page: ft.Page):
     OFFSCREEN = 1.5
     TRANSITION_MS = 280
 
-    def _make_cover_slot():
+    def _make_cover_slot(slot_key: str):
         img = ft.Image(src=PLACEHOLDER_IMG, width=320, height=320,
                        fit=ft.BoxFit.COVER, border_radius=22, cache_width=420)
         return ft.Container(
+            key=ft.ValueKey(slot_key),
             content=img,
             shadow=ft.BoxShadow(blur_radius=30, color="#88000000", offset=ft.Offset(0, 12)),
             offset=ft.Offset(0, 0),
@@ -441,9 +461,9 @@ def main(page: ft.Page):
             animate_rotation=ft.Animation(50, ft.AnimationCurve.EASE_OUT),
         )
 
-    cover_left = _make_cover_slot()
-    cover_center = _make_cover_slot()
-    cover_right = _make_cover_slot()
+    cover_left = _make_cover_slot("cover_left")
+    cover_center = _make_cover_slot("cover_center")
+    cover_right = _make_cover_slot("cover_right")
 
     cover_carousel = ft.Stack(
         width=380, height=380,
@@ -453,6 +473,13 @@ def main(page: ft.Page):
     )
 
     c_center, c_left, c_right = cover_center, cover_left, cover_right
+
+    def restack_covers():
+        cover_carousel.controls = [c_left, c_right, c_center]
+        try:
+            cover_carousel.update()
+        except Exception:
+            pass
 
     def apply_pos(obj, pos):
         if pos == "C":
@@ -525,6 +552,15 @@ def main(page: ft.Page):
         nonlocal c_center, c_left, c_right, carousel_anim_until
         carousel_anim_until = time.perf_counter() + (TRANSITION_MS / 1000.0) + 0.06
         anim = ft.Animation(TRANSITION_MS, ft.AnimationCurve.EASE_OUT_CUBIC)
+        
+        if direction > 0:
+            cover_carousel.controls = [c_left, c_center, c_right]
+        else:
+            cover_carousel.controls = [c_right, c_center, c_left]
+        try:
+            cover_carousel.update()
+        except Exception:
+            pass
 
         if direction > 0:
             set_slot_src(c_right, target)
@@ -630,7 +666,7 @@ def main(page: ft.Page):
             obj.animate_opacity = anim
 
     title_slot_a = ft.Text(
-        value="dawg you got nothin",
+        value="got nothin",
         size=32,
         weight=ft.FontWeight.W_800,
         max_lines=1,
@@ -665,6 +701,174 @@ def main(page: ft.Page):
         content=artist_slot_b,
         on_tap=lambda _: show_toast(f"Artist: {artist_slot_b.value}", ft.Icons.PERSON_ROUNDED, "#2595DB"),
     )
+    
+    def _make_artist_skeleton():
+        return ft.Container(
+            width=130, height=12, border_radius=6,
+            bgcolor="#1EFFFFFF",
+            alignment=ft.Alignment.CENTER_LEFT,
+            clip_behavior=ft.ClipBehavior.HARD_EDGE,
+            content=ft.Container(
+                width=260, height=12,
+                gradient=ft.LinearGradient(
+                    begin=ft.Alignment.CENTER_LEFT,
+                    end=ft.Alignment.CENTER_RIGHT,
+                    stops=[0.35, 0.5, 0.65],
+                    colors=["#00FFFFFF", "#38FFFFFF", "#00FFFFFF"],
+                ),
+                offset=ft.Offset(-1.0, 0),
+            ),
+        )
+
+    artist_skeleton_a = _make_artist_skeleton()
+    artist_skeleton_b = _make_artist_skeleton()
+
+    def open_guess_sheet(e=None):
+        nonlocal main_target_texts
+        if not playlist:
+            return
+        trk = playlist[current_index]
+        if not trk.get("artist_guessed"):
+            return
+        accent = trk["accent_color"]
+
+        def decide(correct: bool):
+            nonlocal main_target_texts
+            rec = prefs["artist_guesses"].get(trk["path"]) or {"name": trk["artist"]}
+            rec["v"] = GUESS_VERSION
+            if correct:
+                rec["name"] = trk["artist"]
+                rec["state"] = "confirmed"
+                trk["artist_guessed"] = False
+                show_toast("aight bet", ft.Icons.VERIFIED_ROUNDED, accent)
+            else:
+                rec["state"] = "rejected"
+                trk["artist"] = "Unknown Artist"
+                trk["artist_guessed"] = False
+                trk["artist_guess_rejected"] = True
+                show_toast("#fairs", ft.Icons.UNDO_ROUNDED, "#FFB84D")
+            prefs["artist_guesses"][trk["path"]] = rec
+            save_prefs()
+            page.pop_dialog()
+            artist_slot_a.value = trk["artist"]
+            artist_slot_b.value = trk["artist"]
+            main_target_texts = (trk["title"], trk["artist"])
+            sync_guess_ui()
+            page.run_task(set_mini_texts, trk["title"], trk["artist"], True)
+            if home_visible:
+                refresh_home_view()
+                home_screen_layer.update()
+            page.update()
+
+        guess_sheet = ft.BottomSheet(
+            bgcolor="#F2101216",
+            show_drag_handle=True,
+            content=ft.Container(
+                padding=ft.Padding.only(left=20, right=20, top=4, bottom=24),
+                content=ft.Column(
+                    tight=True,
+                    spacing=14,
+                    controls=[
+                        ft.Row(spacing=8, controls=[
+                            ft.Icon(ft.Icons.HELP_OUTLINE_ROUNDED, size=20, color=accent),
+                            ft.Text("Artist is a mystery", size=18, weight=ft.FontWeight.W_800, color=accent),
+                        ]),
+                        ft.Text(f"«{trk['artist']}»?", size=15, weight=ft.FontWeight.W_700, color="#F5FFFFFF"),
+                        ft.Text(
+                            "yo this file is a lil cursed like the script assumes that it got the artist correct "
+                            "yet theres no guarantee due to the file itself not stating an exact artist name, "
+                            "sorry brochacho get your songs from better sources",
+                            size=13, color="#B3FFFFFF",
+                        ),
+                        ft.Row(wrap=True, spacing=10, run_spacing=8, controls=[
+                            ft.FilledButton("Correct Assumption", icon=ft.Icons.CHECK_ROUNDED, bgcolor=accent, on_click=lambda _: decide(True)),
+                            ft.FilledButton("Incorrect Assumption", icon=ft.Icons.CLOSE_ROUNDED, bgcolor="#22FFFFFF", color="#FF9B9B", on_click=lambda _: decide(False)),
+                        ]),
+                    ],
+                ),
+            ),
+        )
+        page.show_dialog(guess_sheet)
+
+    qmark_icon_a = ft.Icon(ft.Icons.HELP_OUTLINE_ROUNDED, size=14, color="#2595DB")
+    qmark_icon_b = ft.Icon(ft.Icons.HELP_OUTLINE_ROUNDED, size=14, color="#2595DB")
+    qmark_a = ft.GestureDetector(content=ft.Container(content=qmark_icon_a, padding=ft.Padding.only(left=2, right=6), tooltip="Artist is a guess"), on_tap=open_guess_sheet, visible=False)
+    qmark_b = ft.GestureDetector(content=ft.Container(content=qmark_icon_b, padding=ft.Padding.only(left=2, right=6), tooltip="Artist is a guess"), on_tap=open_guess_sheet, visible=False)
+    retry_a = ft.GestureDetector(content=ft.Container(content=ft.Icon(ft.Icons.AUTORENEW_ROUNDED, size=14, color="#99FFFFFF"), padding=ft.Padding.only(left=2, right=6), tooltip="Retry artist guess"), on_tap=lambda e: page.run_task(retry_artist_guess), visible=False)
+    retry_b = ft.GestureDetector(content=ft.Container(content=ft.Icon(ft.Icons.AUTORENEW_ROUNDED, size=14, color="#99FFFFFF"), padding=ft.Padding.only(left=2, right=6), tooltip="Retry artist guess"), on_tap=lambda e: page.run_task(retry_artist_guess), visible=False)
+    artist_row_a = ft.Row(spacing=5, tight=True, vertical_alignment=ft.CrossAxisAlignment.CENTER, controls=[artist_slot_a_gesture, qmark_a, retry_a])
+    artist_row_b = ft.Row(spacing=5, tight=True, vertical_alignment=ft.CrossAxisAlignment.CENTER, controls=[artist_slot_b_gesture, qmark_b, retry_b])
+    artist_line_a = ft.Container(height=18, alignment=ft.Alignment.CENTER_LEFT, content=artist_row_a)
+    artist_line_b = ft.Container(height=18, alignment=ft.Alignment.CENTER_LEFT, content=artist_row_b)
+
+    artist_shimmer_active = False
+
+    def sync_guess_ui():
+        nonlocal artist_shimmer_active
+        if not playlist:
+            artist_shimmer_active = False
+            return
+        trk = playlist[current_index]
+        unknown = (trk.get("artist") or "").strip().lower() in ("", "unknown artist", "unknown")
+        loading = unknown and not trk.get("artist_guess_done") and not trk.get("artist_guess_rejected")
+        artist_shimmer_active = loading
+        guessed = bool(trk.get("artist_guessed"))
+        can_retry = unknown and not loading and not guessed and not trk.get("artist_guess_rejected")
+        accent = trk["accent_color"]
+        for line, row, sk, q, qi, r in (
+            (artist_line_a, artist_row_a, artist_skeleton_a, qmark_a, qmark_icon_a, retry_a),
+            (artist_line_b, artist_row_b, artist_skeleton_b, qmark_b, qmark_icon_b, retry_b),
+        ):
+            line.content = sk if loading else row
+            q.visible = guessed and not loading
+            r.visible = can_retry
+            qi.color = accent
+            try:
+                line.update()
+            except Exception:
+                pass
+
+    async def retry_artist_guess(e=None):
+        if not playlist:
+            return
+        trk = playlist[current_index]
+        if trk.get("artist_guessed") or trk.get("artist_guess_busy"):
+            return
+        prefs["artist_guesses"].pop(trk["path"], None)
+        save_prefs()
+        trk["artist_guess_done"] = False
+        trk["artist_guess_rejected"] = False
+        trk["artist"] = "Unknown Artist"
+        artist_slot_a.value = "Unknown Artist"
+        artist_slot_b.value = "Unknown Artist"
+        sync_guess_ui()
+        show_toast("sniffing around for the artist again", ft.Icons.SEARCH_ROUNDED, trk["accent_color"])
+        await maybe_guess_artist(current_index, trk)
+
+    async def artist_shimmer_loop():
+        while True:
+            if not artist_shimmer_active or not app_in_foreground:
+                await asyncio.sleep(0.25)
+                continue
+            for sk in (artist_skeleton_a, artist_skeleton_b):
+                band = sk.content
+                band.animate_offset = None
+                band.offset = ft.Offset(-1.0, 0)
+                try:
+                    sk.update()
+                except Exception:
+                    pass
+            await asyncio.sleep(0.05)
+            for sk in (artist_skeleton_a, artist_skeleton_b):
+                band = sk.content
+                band.animate_offset = ft.Animation(950, ft.AnimationCurve.EASE_IN_OUT)
+                band.offset = ft.Offset(0.65, 0)
+                try:
+                    sk.update()
+                except Exception:
+                    pass
+            await asyncio.sleep(1.7)
+
     text_slot_a = ft.Container(
         left=0, top=0, right=0, bottom=0,
         alignment=ft.Alignment.CENTER_LEFT,
@@ -676,7 +880,7 @@ def main(page: ft.Page):
             tight=True,
             horizontal_alignment=ft.CrossAxisAlignment.START,
             spacing=2,
-            controls=[title_slot_a, artist_slot_a_gesture],  # <-- изменил
+            controls=[title_slot_a, artist_line_a],  # <-- изменил
         ),
     )
     text_slot_b = ft.Container(
@@ -690,7 +894,7 @@ def main(page: ft.Page):
             tight=True,
             horizontal_alignment=ft.CrossAxisAlignment.START,
             spacing=2,
-            controls=[title_slot_b, artist_slot_b_gesture],  # <-- изменил
+            controls=[title_slot_b, artist_line_b],  # <-- изменил
         ),
     )
     track_text_slot = "A"
@@ -872,6 +1076,14 @@ def main(page: ft.Page):
                     break
             current_lyric_idx = initial_idx
             await set_lyric_line(synced_lyrics[initial_idx][1], instant=True)
+        if full_lyrics_visible:
+            build_full_lyrics_lines()
+            try:
+                full_lyrics_list.update()
+            except Exception:
+                pass
+            await asyncio.sleep(0.06)
+            await update_full_lyrics_highlight(scroll=True)
 
     async def toggle_lyrics(e):
         nonlocal lyrics_mode
@@ -1005,13 +1217,19 @@ def main(page: ft.Page):
             glow_orb_cyan.opacity = 0.0
             glow_orb_blue.update()
             glow_orb_cyan.update()
+            lyrics_bg_pulse.opacity = 0.0
+            try:
+                lyrics_bg_pulse.update()
+            except Exception:
+                pass
+
             if time.perf_counter() >= carousel_anim_until:
                 c_center.scale = 1.0
                 c_center.rotate = ft.Rotate(0.0)
                 c_center.offset = ft.Offset(0, 0)
                 c_center.update()
-            bg_blur_image.opacity = 0.8
-            bg_blur_image.update()
+                bg_blur_image.opacity = 0.8
+                bg_blur_image.update()
             if "completed" in state_str:
                 if is_track_loading:
                     return
@@ -1036,10 +1254,13 @@ def main(page: ft.Page):
     sm_home_op_blue = 0.0
     sm_home_scale_cyan = 1.0
     sm_home_op_cyan = 0.0
+    sm_lyrics_bg_op = 0.0
+    sm_lyrics_energy = 0.0
 
     async def bass_visualizer_loop():
         nonlocal glow_phase, current_lyric_idx, sm_scale, sm_jx, sm_jy, sm_tilt, sm_blur_op
         nonlocal sm_glow_scale, sm_glow_op_blue, sm_glow_op_cyan, sm_home_scale_blue, sm_home_op_blue, sm_home_scale_cyan, sm_home_op_cyan
+        nonlocal sm_lyrics_bg_op, sm_lyrics_energy
         while True:
             if (not is_playing or not app_in_foreground or drag_offset != 0.0
                     or is_snapping_back or time.perf_counter() < carousel_anim_until):
@@ -1057,6 +1278,7 @@ def main(page: ft.Page):
                     if current_lyric_idx != -1:
                         current_lyric_idx = -1
                         page.run_task(set_lyric_line, awaitLyric[0], True)
+                        page.run_task(_sync_full_lyrics_highlight)
                 else:
                     new_idx = -1
                     for idx, (ts_ms, _) in enumerate(synced_lyrics):
@@ -1067,6 +1289,7 @@ def main(page: ft.Page):
                     if new_idx != current_lyric_idx and 0 <= new_idx < len(synced_lyrics):
                         current_lyric_idx = new_idx
                         page.run_task(set_lyric_line, synced_lyrics[new_idx][1], False)
+                        page.run_task(_sync_full_lyrics_highlight)
 
             if reactivity_enabled and bass_envelope and is_playing:
                 bucket = current_ms // 50
@@ -1090,6 +1313,16 @@ def main(page: ft.Page):
                     sm_glow_scale += (tgt_g_scale - sm_glow_scale) * 0.6
                     sm_glow_op_blue += (tgt_g_op_blue - sm_glow_op_blue) * 0.6
                     sm_glow_op_cyan += (tgt_g_op_cyan - sm_glow_op_cyan) * 0.6
+                    sm_lyrics_energy += (energy - sm_lyrics_energy) * 0.30
+                    tgt_lyr_op = min(0.75, 0.15 + sm_lyrics_energy * 0.65)
+                    sm_lyrics_bg_op += (tgt_lyr_op - sm_lyrics_bg_op) * 0.20
+                    if full_lyrics_visible:
+                        lyrics_bg_pulse.opacity = sm_lyrics_bg_op
+                        try:
+                            lyrics_bg_pulse.update()
+                        except Exception:
+                            pass
+                    
                     glow_phase += 0.06
                     swing_x = math.sin(glow_phase) * 0.45
 
@@ -1135,88 +1368,36 @@ def main(page: ft.Page):
     file_picker = ft.FilePicker()
     page.update()
 
-    music_import_dir = storage_dir / "music"
-    import_busy = False
-
-    async def pick_music(e=None):
-        files = await file_picker.pick_files(
-            allow_multiple=True,
-            file_type=ft.FilePickerFileType.AUDIO,
-            with_data=True,
-        )
-        page.run_task(_import_picked_files, files or [])
-
-    async def _import_picked_files(files):
-        nonlocal import_busy, playlist, music_path
-        if import_busy or not files:
+    async def pick_folder(e=None):
+        selected = await file_picker.get_directory_path()
+        if not selected:
             return
-        import_busy = True
-        try:
-            music_import_dir.mkdir(parents=True, exist_ok=True)
-            written = 0
-            for f in files:
-                # На Android f.path это content:// URI, нужно копировать через page
-                # Но для простоты пока используем bytes если есть
-                data = getattr(f, "bytes", None)
-                if not data:
-                    # Если bytes нет, пробуем прочитать через URI
-                    # Это требует дополнительной обработки
-                    continue
-                name = Path(getattr(f, "name", None) or "track").name
-                await asyncio.to_thread((music_import_dir / name).write_bytes, data)
-                written += 1
-            if not written:
-                show_toast("u have nothinn", ft.Icons.MUSIC_OFF_ROUNDED, "#FFB84D")
-                return
-            music_path = str(music_import_dir)
-            prefs["music_path"] = music_path
-            save_prefs()
-            playlist = await asyncio.to_thread(scan_music_folder, music_path)
-            if playlist:
-                page.run_task(load_track, 0, False, True)
-                page.run_task(background_cover_fetcher)
-                show_toast(f"loaded {len(playlist)} sigma tracks", ft.Icons.MUSIC_NOTE_ROUNDED, "#2595DB")
-                if home_visible:
-                    refresh_home_view()
-                    home_screen_layer.update()
-            else:
-                show_toast("u have nothinn", ft.Icons.MUSIC_OFF_ROUNDED, "#FFB84D")
-            page.update()
-        finally:
-            import_busy = False
-
-    def on_pick_files(e):
-        page.run_task(_import_picked_files, getattr(e, "files", None) or [])
-
-    def on_pick_folder(e):
-        if not e.path:
-            return
-        selected_path = resolve_android_folder(e.path)
-        prefs["music_path"] = selected_path
-        save_prefs()
-        page.run_task(_load_folder, selected_path)
-
-    # Только один обработчик
-    file_picker.on_result = on_pick_files
+        if not is_desktop:
+            selected = resolve_android_folder(selected)
+        await _load_folder(selected)
 
     async def _load_folder(selected_path):
-        nonlocal playlist
+        nonlocal playlist, music_path
         if not is_desktop:
             await ensure_android_audio_permission()
         try:
-            playlist = await asyncio.to_thread(scan_music_folder, selected_path)
+            new_playlist = await asyncio.to_thread(scan_library, selected_path)
         except Exception as ex:
             show_toast(f"uh oh stinky error {str(ex)[:50]}", ft.Icons.ERROR_OUTLINE_ROUNDED, "#FF6B6B")
             return
-        if playlist:
-            page.run_task(load_track, 0, False, True)
-            page.run_task(background_cover_fetcher)
-            show_toast(f"loaded {len(playlist)} sigma tracks", ft.Icons.MUSIC_NOTE_ROUNDED, "#2595DB")
-            if home_visible:
-                refresh_home_view()
-                home_screen_layer.update()
-        else:
+        if not new_playlist:
             show_toast("u have nothinn", ft.Icons.MUSIC_OFF_ROUNDED, "#FFB84D")
+            return
+        music_path = selected_path
+        prefs["music_path"] = selected_path
+        save_prefs()
+        playlist = new_playlist
+        page.run_task(load_track, 0, False, True)
+        page.run_task(background_cover_fetcher)
+        show_toast(f"loaded {len(playlist)} sigma tracks", ft.Icons.MUSIC_NOTE_ROUNDED, "#2595DB")
+        if home_visible:
+            refresh_home_view()
+            home_screen_layer.update()
         page.update()
 
     async def load_track(index: int, auto_play: bool = True, instant_text: bool = False, direction=None):
@@ -1236,6 +1417,8 @@ def main(page: ft.Page):
         synced_lyrics = []
         current_lyric_idx = -1
         bass_envelope = []
+        if full_lyrics_visible:
+            page.run_task(close_full_lyrics)
         progress_slider.value = 0
         elapsed_text.value = "0:00"
         total_text.value = "0:00"
@@ -1254,16 +1437,26 @@ def main(page: ft.Page):
 
         cover_src = track.get("cover_path") or PLACEHOLDER_IMG
         bg_blur_image.src = cover_src
+        vinyl_inner_cover.src = cover_src
         accent = track["accent_color"]
         tint = track["bg_tint"]
         progress_slider.active_color = accent
         play_squircle.bgcolor = accent
-        vignette_overlay.gradient.colors = [f"#88{tint[1:]}", "#E60A0A0A", "#FF050505"]
+        vignette_overlay.gradient.colors = [f"#66{tint[1:]}", "#990A0A0A", "#F2050505"]
+
+        lyrics_bg_pulse.gradient.colors = [
+            f"#CC{accent[1:]}",
+            f"#55{accent[1:]}",
+            f"#00{accent[1:]}",
+        ]
+        
         #queue_glass_inner.border = ft.Border.all(1, f"#55{accent[1:]}")
         #home_glass_inner.border = ft.Border.all(1, f"#55{accent[1:]}")
         thumb_dock.border = ft.Border.all(1, get_border_color(accent))
         sync_fav_icon()
         sync_mini_player(update_text=False)
+        sync_guess_ui()
+
         if lyrics_mode:
             lyrics_btn.icon_color = accent
             page.run_task(load_current_lyrics)
@@ -1594,6 +1787,7 @@ def main(page: ft.Page):
     
     home_visible = False
     home_carousel_row = ft.Row(spacing=14, scroll=ft.ScrollMode.HIDDEN)
+
     home_favorites_col = ft.Column(spacing=10)
     home_fav_count = ft.Text(
         "0 tracks",
@@ -1898,6 +2092,10 @@ def main(page: ft.Page):
                 home_pulse_cyan.opacity = 0.0
                 page.update()
 
+        def on_change_folder(ev):
+            page.pop_dialog()
+            page.run_task(pick_folder)
+
         settings_sheet = ft.BottomSheet(
             bgcolor="#F2101216",
             show_drag_handle=True,
@@ -1908,6 +2106,37 @@ def main(page: ft.Page):
                     spacing=14,
                     controls=[
                         ft.Text("Preferences & Credits", size=18, weight=ft.FontWeight.W_800, color=accent),
+                        ft.Container(
+                            padding=12,
+                            border_radius=14,
+                            bgcolor="#0DFFFFFF",
+                            border=ft.Border.all(1, f"#33{accent[1:]}"),
+                            content=ft.Column(
+                                spacing=8,
+                                controls=[
+                                    ft.Row(
+                                        spacing=8,
+                                        controls=[
+                                            ft.Icon(ft.Icons.FOLDER_ROUNDED, size=18, color=accent),
+                                            ft.Text("Папка с музыкой", size=13, weight=ft.FontWeight.W_700, color="#F5FFFFFF"),
+                                        ],
+                                    ),
+                                    ft.Text(
+                                        music_path or "не выбрана",
+                                        size=11,
+                                        color="#8AFFFFFF",
+                                        max_lines=2,
+                                        overflow=ft.TextOverflow.ELLIPSIS,
+                                    ),
+                                    ft.FilledButton(
+                                        "Сменить папку",
+                                        icon=ft.Icons.DRIVE_FOLDER_UPLOAD_ROUNDED,
+                                        bgcolor=accent,
+                                        on_click=on_change_folder,
+                                    ),
+                                ],
+                            ),
+                        ),
                         ft.Switch(label="Left-handed thumb dock", value=left_handed_mode, active_color=accent, on_change=on_toggle_handed),
                         ft.Switch(label="Vocal/bass cover shake & bottom glow", value=reactivity_enabled, active_color=accent, on_change=on_toggle_reactivity),
                         ft.Divider(height=1, color="#1FFFFFFF"),
@@ -1986,20 +2215,34 @@ def main(page: ft.Page):
             card = ft.Container(
                 width=205, height=240,
                 border_radius=22,
-                clip_behavior=ft.ClipBehavior.HARD_EDGE,
-                border=ft.Border.all(1.5, f"#88{accent[1:]}" if is_cur else "#26FFFFFF"),
-                shadow=ft.BoxShadow(blur_radius=20, color="#88000000", offset=ft.Offset(0, 8)),
+                border=ft.Border.all(1, "#1FFFFFFF"),
+                clip_behavior=ft.ClipBehavior.ANTI_ALIAS,
+                shadow=ft.BoxShadow(
+                    blur_radius=8,
+                    color=f"#22{accent[1:]}" if is_cur else "#22000000",
+                    offset=ft.Offset(0, 2),
+                ),
                 scale=1.0,
                 animate_scale=ft.Animation(90, ft.AnimationCurve.EASE_OUT),
                 content=ft.Stack(
                     fit=ft.StackFit.EXPAND,
+                    clip_behavior=ft.ClipBehavior.ANTI_ALIAS,
                     controls=[
-                        ft.Image(src=trk.get("cover_path") or PLACEHOLDER_IMG, fit=ft.BoxFit.COVER, cache_width=260),
+                        ft.Image(
+                            src=trk.get("cover_path") or PLACEHOLDER_IMG,
+                            fit=ft.BoxFit.COVER,
+                            border_radius=22,
+                            cache_width=260,
+                            expand=True,
+                        ),
                         ft.Container(
+                            border_radius=22,
+                            expand=True,
                             gradient=ft.LinearGradient(
                                 begin=ft.Alignment.TOP_CENTER,
                                 end=ft.Alignment.BOTTOM_CENTER,
-                                colors=["#00000000", "#44000000", "#E608090C"],
+                                stops=[0.0, 0.55, 1.0],
+                                colors=["#00000000", "#44000000", "#FF08090C"],
                             ),
                         ),
                         ft.Container(
@@ -2009,8 +2252,8 @@ def main(page: ft.Page):
                                 tight=True,
                                 spacing=2,
                                 controls=[
-                                    ft.Text(trk["title"], size=20, weight=ft.FontWeight.W_800, color="#FFFFFFFF", max_lines=1, overflow=ft.TextOverflow.ELLIPSIS),
-                                    ft.Text(trk["artist"], size=12, color="#B3FFFFFF", max_lines=1, overflow=ft.TextOverflow.ELLIPSIS),
+                                    ft.Text(trk["title"], size=23, weight=ft.FontWeight.W_800, color="#FFFFFFFF", max_lines=1, overflow=ft.TextOverflow.ELLIPSIS),
+                                    ft.Text(trk["artist"], size=11, color="#B3FFFFFF", max_lines=1, overflow=ft.TextOverflow.ELLIPSIS),
                                 ],
                             ),
                         ),
@@ -2063,7 +2306,7 @@ def main(page: ft.Page):
                                     ft.Text(trk["artist"], size=12, color="#8AFFFFFF", max_lines=1, overflow=ft.TextOverflow.ELLIPSIS),
                                 ],
                             ),
-                            ft.Icon(ft.Icons.PLAY_ARROW_ROUNDED, size=22, color=accent),
+                            ft.Icon(ft.Icons.PLAY_ARROW_ROUNDED, size=25, color="#2595DB"),
                         ],
                     ),
                 )
@@ -2106,7 +2349,7 @@ def main(page: ft.Page):
                     await ensure_android_audio_permission()
                 old_path = playlist[current_index]["path"] if playlist else None
                 try:
-                    new_playlist = await asyncio.to_thread(scan_music_folder, music_path)
+                    new_playlist = await asyncio.to_thread(scan_library, music_path)
                 except Exception as ex:
                     show_toast(f"uh oh stinky error {str(ex)[:50]}", ft.Icons.ERROR_OUTLINE_ROUNDED, "#FF6B6B")
                     return
@@ -2136,10 +2379,10 @@ def main(page: ft.Page):
         alignment=ft.Alignment.CENTER,
         padding=20,
         content=ft.FilledButton(
-            "Выбрать папку с музыкой" if is_desktop else "Выбрать треки",
+            "Выбрать папку с музыкой",
             icon=ft.Icons.FOLDER_OPEN_ROUNDED,
             bgcolor="#2595DB",
-            on_click=pick_music,
+            on_click=pick_folder,
         ),
     )
     #a
@@ -2160,50 +2403,94 @@ def main(page: ft.Page):
             ft.SafeArea(
                 expand=True,
                 content=ft.Container(
-                    padding=ft.Padding.only(left=20, right=20, top=12, bottom=14),
+                    padding=ft.Padding.only(top=12, bottom=14),
                     content=ft.Column(
-                        spacing=14,
+                        spacing=8,
                         controls=[
-                            ft.Row(
-                                alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
-                                vertical_alignment=ft.CrossAxisAlignment.CENTER,
-                                controls=[
-                                    ft.Column(
-                                        spacing=0,
-                                        controls=[
-                                            ft.Text("Soundcious", size=30, weight=ft.FontWeight.W_800, color="#F5FFFFFF"),
-                                            ft.Text("Your Library", size=12, color="#99FFFFFF"),
-                                        ],
-                                    ),
-                                    ft.Row(
-                                        spacing=8,
-                                        vertical_alignment=ft.CrossAxisAlignment.START,
-                                        controls=[
-                                            refresh_btn,
-                                            make_header_glass_btn(ft.Icons.TUNE_ROUNDED, "Preferences & Credits", open_settings_dialog, 34),
-                                            make_header_glass_btn(ft.Icons.KEYBOARD_ARROW_DOWN_ROUNDED, "Back to Player", lambda _: page.run_task(close_home_view), 44),
-                                        ],
-                                    ),
-                                ],
+                            ft.Container(
+                                padding=ft.Padding.only(left=20, right=20),
+                                content=ft.Row(
+                                    alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                                    vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                                    controls=[
+                                        ft.Column(
+                                            spacing=0,
+                                            controls=[
+                                                ft.Text("Soundcious", size=30, weight=ft.FontWeight.W_800, color="#F5FFFFFF"),
+                                                ft.Text("Your Library", size=12, color="#99FFFFFF"),
+                                            ],
+                                        ),
+                                        ft.Row(
+                                            spacing=8,
+                                            vertical_alignment=ft.CrossAxisAlignment.START,
+                                            controls=[
+                                                refresh_btn,
+                                                make_header_glass_btn(ft.Icons.TUNE_ROUNDED, "Preferences & Credits", open_settings_dialog, 34),
+                                                make_header_glass_btn(ft.Icons.KEYBOARD_ARROW_DOWN_ROUNDED, "Back to Player", lambda _: page.run_task(close_home_view), 44),
+                                            ],
+                                        ),
+                                    ],
+                                ),
                             ),
-                            ft.Container(height=245, content=home_carousel_row),
-                            folder_pick_block,
-                            ft.Row(
-                                alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
-                                vertical_alignment=ft.CrossAxisAlignment.CENTER,
-                                controls=[
-                                    ft.Row(
-                                        spacing=6,
-                                        controls=[
-                                            ft.Icon(ft.Icons.FAVORITE_ROUNDED, size=18, color="#2595DB"),
-                                            ft.Text("Favorites", size=17, weight=ft.FontWeight.W_800, color="#F5FFFFFF"),
-                                        ],
-                                    ),
-                                    home_fav_count,
-                                ],
+                            ft.Container(
+                                height=245,
+                                margin=ft.Margin.only(top=11, bottom=9),
+                                content=home_carousel_row,
                             ),
-                            ft.Column(expand=True, scroll=ft.ScrollMode.HIDDEN, controls=[home_favorites_col]),
-                            mini_player_shell,
+                            ft.Container(
+                                padding=ft.Padding.only(left=20, right=20),
+                                content=ft.Column(
+                                    spacing=8,
+                                    controls=[
+                                        folder_pick_block,
+                                        ft.Row(
+                                            alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                                            vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                                            controls=[
+                                                ft.Row(
+                                                    spacing=6,
+                                                    controls=[
+                                                        ft.Icon(ft.Icons.FAVORITE_ROUNDED, size=18, color="#2595DB"),
+                                                        ft.Text("Favorites", size=17, weight=ft.FontWeight.W_800, color="#F5FFFFFF"),
+                                                    ],
+                                                ),
+                                                home_fav_count,
+                                            ],
+                                        ),
+                                    ],
+                                ),
+                            ),
+                            ft.Container(
+                                expand=True,
+                                padding=ft.Padding.only(left=20, right=20),
+                                content=ft.Column(
+                                    expand=True,
+                                    spacing=0,
+                                    controls=[
+                                        ft.ShaderMask(
+                                            expand=True,
+                                            blend_mode=ft.BlendMode.DST_IN,
+                                            shader=ft.LinearGradient(
+                                                begin=ft.Alignment.TOP_CENTER,
+                                                end=ft.Alignment.BOTTOM_CENTER,
+                                                colors=[
+                                                    ft.Colors.TRANSPARENT,
+                                                    ft.Colors.BLACK,
+                                                    ft.Colors.BLACK,
+                                                    ft.Colors.TRANSPARENT,
+                                                ],
+                                                stops=[0.0, 0.06, 0.86, 1.0],
+                                            ),
+                                            content=ft.Column(
+                                                expand=True,
+                                                scroll=ft.ScrollMode.HIDDEN,
+                                                controls=[home_favorites_col],
+                                            ),
+                                        ),
+                                        mini_player_shell,
+                                    ],
+                                ),
+                            ),
                         ],
                     ),
                 ),
@@ -2250,6 +2537,433 @@ def main(page: ft.Page):
             home_carousel_row.controls.clear()
             home_favorites_col.controls.clear()
             home_screen_layer.update()
+
+    # ===== FULL LYRICS VIEW =====
+    full_lyrics_visible = False
+    full_lyrics_lines: list[ft.Container] = []
+    full_lyrics_texts: list[ft.Text] = []
+    full_lyrics_active_idx = -1
+    full_lyrics_scrolled_idx = -1
+    full_lyrics_last_user_scroll = 0.0
+    full_lyrics_programmatic_until = 0.0
+    FULL_LYRIC_BASE_SIZE = 21.0
+    FULL_LYRIC_ACTIVE_MAX_SIZE = 22.5   # было 22.5 — 7% рост реже пересекает границу переноса
+    FULL_LYRIC_LINE_H = 44  # fallback only
+
+    full_lyrics_subtitle = ft.Text(
+        "",
+        size=12,
+        color="#99FFFFFF",
+        max_lines=1,
+        overflow=ft.TextOverflow.ELLIPSIS,
+    )
+
+    def on_full_lyrics_scroll(e=None):
+        nonlocal full_lyrics_last_user_scroll, full_lyrics_scrolled_idx
+        if time.perf_counter() < full_lyrics_programmatic_until:
+            return
+        full_lyrics_last_user_scroll = time.perf_counter()
+        full_lyrics_scrolled_idx = -1  # force absolute scroll next time
+
+    full_lyrics_list = ft.Column(
+        spacing=10,
+        controls=[],
+        scroll=ft.ScrollMode.HIDDEN,
+        on_scroll=on_full_lyrics_scroll,
+        expand=True,
+    )
+    full_lyrics_list_wrap = ft.Container(
+        expand=True,
+        padding=ft.Padding.symmetric(horizontal=4, vertical=10),
+        content=full_lyrics_list,
+    )
+
+    # ===== FULL LYRICS VINYL =====
+    VINYL_SIZE = 500
+    VINYL_COVER_SIZE = 150
+
+    vinyl_inner_cover = ft.Image(
+        src=PLACEHOLDER_IMG,
+        width=VINYL_COVER_SIZE,
+        height=VINYL_COVER_SIZE,
+        fit=ft.BoxFit.COVER,
+        border_radius=VINYL_COVER_SIZE // 2,
+        cache_width=300,
+    )
+
+    vinyl_cover_overlay = ft.Container(
+        width=VINYL_COVER_SIZE,
+        height=VINYL_COVER_SIZE,
+        border_radius=VINYL_COVER_SIZE // 2,
+        bgcolor="#99000000",   # затемнение обложки (~60% чёрного)
+    )
+
+    vinyl_spindle = ft.Container(
+        width=16,
+        height=16,
+        border_radius=8,
+        bgcolor="#040404",
+        border=ft.Border.all(2, "#30FFFFFF"),
+    )
+
+    def _vinyl_ring(inset, alpha):
+        size = VINYL_SIZE - inset
+        return ft.Container(
+            width=size,
+            height=size,
+            border_radius=size // 2,
+            border=ft.Border.all(1, f"#{alpha}FFFFFF"),
+        )
+
+    vinyl_sheen = ft.Container(
+        width=VINYL_SIZE,
+        height=VINYL_SIZE,
+        border_radius=VINYL_SIZE // 2,
+        gradient=ft.LinearGradient(
+            begin=ft.Alignment.TOP_LEFT,
+            end=ft.Alignment.BOTTOM_RIGHT,
+            stops=[0.0, 0.40, 0.47, 0.53, 0.60, 1.0],
+            colors=["#00FFFFFF", "#00FFFFFF", "#2AFFFFFF", "#3AFFFFFF", "#00FFFFFF", "#00FFFFFF"],
+        ),
+    )
+
+    vinyl_disc = ft.Container(
+        width=VINYL_SIZE,
+        height=VINYL_SIZE,
+        border_radius=VINYL_SIZE // 2,
+        bgcolor="#0B0B10",
+        border=ft.Border.all(2, "#2CFFFFFF"),
+        shadow=ft.BoxShadow(blur_radius=56, color="#EE000000", offset=ft.Offset(-12, 14)),
+        alignment=ft.Alignment.CENTER,
+        rotate=ft.Rotate(0.0),
+        gradient=ft.RadialGradient(
+            center=ft.Alignment.CENTER,
+            radius=0.52,
+            stops=[0.0, 0.26, 0.30, 0.34, 0.58, 0.62, 0.92, 1.0],
+            colors=["#050507", "#050507", "#1A1A20", "#06060A", "#06060A", "#14141A", "#050508", "#020203"],
+        ),
+        content=ft.Stack(
+            alignment=ft.Alignment.CENTER,
+            controls=[
+                _vinyl_ring(44, "20"),
+                _vinyl_ring(90, "18"),
+                _vinyl_ring(140, "16"),
+                _vinyl_ring(196, "14"),
+                _vinyl_ring(250, "12"),
+                ft.Container(
+                    width=VINYL_COVER_SIZE + 28,
+                    height=VINYL_COVER_SIZE + 28,
+                    border_radius=(VINYL_COVER_SIZE + 28) // 2,
+                    bgcolor="#06060A",
+                    border=ft.Border.all(2, "#36FFFFFF"),
+                    alignment=ft.Alignment.CENTER,
+                    content=ft.Stack(
+                        alignment=ft.Alignment.CENTER,
+                        controls=[vinyl_inner_cover, vinyl_cover_overlay],
+                    ),
+                ),
+                vinyl_sheen,
+                vinyl_spindle,
+            ],
+        ),
+    )
+
+    vinyl_layer = ft.Container(
+        right=-150,
+        top=150,
+        opacity=0.96,
+        content=vinyl_disc,
+    )
+
+    lyrics_bg_pulse = ft.Container(
+        expand=True,
+        opacity=0.0,
+        ignore_interactions=True,
+        gradient=ft.RadialGradient(
+            center=ft.Alignment.CENTER,
+            radius=1.1,
+            stops=[0.0, 0.45, 1.0],
+            colors=["#CCFFFFFF", "#55FFFFFF", "#00FFFFFF"],
+        ),
+    )
+
+    vinyl_angle = 0.0
+
+    async def vinyl_rotation_loop():
+        nonlocal vinyl_angle
+        while True:
+            await asyncio.sleep(0.033)
+            if not full_lyrics_visible or not is_playing:
+                continue
+            target_top = max(0, ((page.height or 800) - VINYL_SIZE) // 2)
+            if vinyl_layer.top != target_top:
+                vinyl_layer.top = target_top
+                try:
+                    vinyl_layer.update()
+                except Exception:
+                    pass
+            vinyl_angle += 0.028
+            if vinyl_angle > 2 * math.pi:
+                vinyl_angle -= 2 * math.pi
+            vinyl_disc.rotate = ft.Rotate(vinyl_angle)
+            try:
+                vinyl_disc.update()
+            except Exception:
+                pass
+
+    page.run_task(vinyl_rotation_loop)
+
+    def _full_lyric_line_duration(i: int) -> int:
+        if 0 <= i < len(synced_lyrics):
+            if i + 1 < len(synced_lyrics):
+                dur = synced_lyrics[i + 1][0] - synced_lyrics[i][0]
+                return max(700, min(dur, 12000))
+        return 4000
+
+    def _dim_full_lyric_line(i: int, animated: bool = True):
+        if not (0 <= i < len(full_lyrics_texts)):
+            return
+        t = full_lyrics_texts[i]
+        t.size = FULL_LYRIC_BASE_SIZE
+        t.animate_opacity = ft.Animation(240, ft.AnimationCurve.EASE_OUT) if animated else None
+        t.opacity = 0.42
+        try:
+            t.update()
+        except Exception:
+            pass
+
+    async def _animate_line_size(i: int, target_text: ft.Text):
+        if full_lyrics_active_idx != i:
+            return
+        dur_ms = _full_lyric_line_duration(i)
+        dur_s = max(0.7, dur_ms / 1000.0)
+        start_size = FULL_LYRIC_BASE_SIZE
+        end_size = FULL_LYRIC_ACTIVE_MAX_SIZE
+        start_t = time.perf_counter()
+        norm = 1.0 - 2.0 ** (-10.0)  # normalize so p=1 lands exactly at 1.0
+        while True:
+            if full_lyrics_active_idx != i or not full_lyrics_visible:
+                return
+            elapsed = time.perf_counter() - start_t
+            if elapsed >= dur_s:
+                target_text.size = end_size
+                try:
+                    target_text.update()
+                except Exception:
+                    pass
+                return
+            p = elapsed / dur_s
+            eased = (1.0 - 2.0 ** (-10.0 * p)) / norm  # Expo ease-out: instant-ish start, long tail
+            target_text.size = start_size + (end_size - start_size) * eased
+            try:
+                target_text.update()
+            except Exception:
+                pass
+            await asyncio.sleep(0.025)
+
+    async def activate_full_lyric_line(i: int):
+        nonlocal full_lyrics_active_idx
+        if not (0 <= i < len(full_lyrics_texts)):
+            return
+        if full_lyrics_active_idx == i:
+            return
+        prev = full_lyrics_active_idx
+        full_lyrics_active_idx = i
+        if 0 <= prev < len(full_lyrics_texts):
+            _dim_full_lyric_line(prev, animated=True)
+        t = full_lyrics_texts[i]
+        t.size = FULL_LYRIC_BASE_SIZE
+        t.animate_opacity = ft.Animation(240, ft.AnimationCurve.EASE_OUT)
+        t.opacity = 1.0
+        try:
+            t.update()
+        except Exception:
+            pass
+        page.run_task(_animate_line_size, i, t)
+
+    def build_full_lyrics_lines():
+        nonlocal full_lyrics_active_idx, full_lyrics_scrolled_idx
+        full_lyrics_lines.clear()
+        full_lyrics_texts.clear()
+        full_lyrics_list.controls.clear()
+        full_lyrics_active_idx = -1
+        full_lyrics_scrolled_idx = -1
+        if not synced_lyrics:
+            full_lyrics_list.controls.append(
+                ft.Container(
+                    padding=ft.Padding.symmetric(vertical=24),
+                    alignment=ft.Alignment.CENTER,
+                    content=ft.Text(
+                        "no lyrics yet brochacho",
+                        size=14,
+                        color="#8AFFFFFF",
+                        text_align=ft.TextAlign.CENTER,
+                    ),
+                )
+            )
+            return
+        for i, (ts_ms, text) in enumerate(synced_lyrics):
+            t = ft.Text(
+                value=text or "•••",
+                size=FULL_LYRIC_BASE_SIZE,
+                weight=ft.FontWeight.W_700,
+                color="#FFFFFFFF",
+                text_align=ft.TextAlign.LEFT,
+                opacity=0.42,
+                animate_opacity=ft.Animation(240, ft.AnimationCurve.EASE_OUT),
+            )
+            c = ft.Container(
+                key=ft.ScrollKey(f"full_lyric_{i}"),
+                padding=ft.Padding.symmetric(horizontal=4, vertical=4),
+                content=t,
+            )
+            full_lyrics_lines.append(c)
+            full_lyrics_texts.append(t)
+            full_lyrics_list.controls.append(c)
+
+    async def _correct_scroll_to_active(animated: bool = True):
+        nonlocal full_lyrics_programmatic_until, full_lyrics_scrolled_idx
+        if not full_lyrics_visible:
+            return
+        if not (0 <= current_lyric_idx < len(full_lyrics_lines)):
+            return
+        now = time.perf_counter()
+        if full_lyrics_last_user_scroll and (now - full_lyrics_last_user_scroll) < 3.0:
+            return
+        if full_lyrics_scrolled_idx == current_lyric_idx:
+            return  # уже спозиционировано, не дёргаем
+        anchor_idx = max(0, current_lyric_idx - 1)  # 1 строка контекста сверху
+        dur = 360 if animated else 0
+        full_lyrics_programmatic_until = now + (dur / 1000.0) + 0.8
+        try:
+            res = full_lyrics_list.scroll_to(
+                scroll_key=full_lyrics_lines[anchor_idx].key,
+                duration=dur,
+                curve=ft.AnimationCurve.EASE_OUT_QUINT,
+            )
+            if asyncio.iscoroutine(res):
+                await res
+            full_lyrics_scrolled_idx = current_lyric_idx
+        except Exception:
+            pass
+
+    async def update_full_lyrics_highlight(scroll: bool = True):
+        nonlocal full_lyrics_active_idx
+        if not full_lyrics_texts:
+            return
+        if 0 <= current_lyric_idx < len(full_lyrics_texts):
+            await activate_full_lyric_line(current_lyric_idx)
+            if scroll:
+                await _correct_scroll_to_active(animated=True)
+        else:
+            prev = full_lyrics_active_idx
+            full_lyrics_active_idx = -1
+            if 0 <= prev < len(full_lyrics_texts):
+                _dim_full_lyric_line(prev, animated=True)
+
+    async def _sync_full_lyrics_highlight():
+        if full_lyrics_visible:
+            await update_full_lyrics_highlight(scroll=True)
+
+    full_lyrics_layer = ft.Stack(
+        expand=True,
+        fit=ft.StackFit.EXPAND,
+        visible=False,
+        opacity=0.0,
+        animate_opacity=ft.Animation(240, ft.AnimationCurve.EASE_OUT),
+        controls=[
+            ft.Container(expand=True, bgcolor="#CC08090C", blur=ft.Blur(26, 26, ft.BlurTileMode.CLAMP)),
+            vinyl_layer,
+            lyrics_bg_pulse,
+            ft.SafeArea(
+                expand=True,
+                content=ft.Container(
+                    padding=ft.Padding.only(left=20, right=20, top=12, bottom=14),
+                    content=ft.Column(
+                        spacing=12,
+                        controls=[
+                            ft.Row(
+                                spacing=12,
+                                vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                                controls=[
+                                    ft.Column(
+                                        expand=True,
+                                        spacing=0,
+                                        controls=[
+                                            ft.Text("Lyrics", size=26, weight=ft.FontWeight.W_800, color="#F5FFFFFF"),
+                                            full_lyrics_subtitle,
+                                        ],
+                                    ),
+                                    make_header_glass_btn(ft.Icons.KEYBOARD_ARROW_DOWN_ROUNDED, "Back", lambda _: page.run_task(close_full_lyrics), 44),
+                                ],
+                            ),
+                            full_lyrics_list_wrap,
+                        ],
+                    ),
+                ),
+            ),
+        ],
+    )
+
+    async def open_full_lyrics(e=None):
+        nonlocal full_lyrics_visible, full_lyrics_last_user_scroll, full_lyrics_programmatic_until, sm_lyrics_bg_op        
+        if not playlist or not synced_lyrics:
+            return
+        trk = playlist[current_index]
+        full_lyrics_subtitle.value = f"{trk['title']} by {trk['artist']}"
+        full_lyrics_last_user_scroll = 0.0
+        full_lyrics_programmatic_until = 0.0
+        build_full_lyrics_lines()
+        full_lyrics_visible = True
+        full_lyrics_layer.visible = True
+        full_lyrics_layer.update()
+        sm_lyrics_bg_op = 0.0
+        
+        lyrics_bg_pulse.opacity = 0.0
+        try:
+            lyrics_bg_pulse.update()
+        except Exception:
+            pass
+        await asyncio.sleep(0.016)
+        full_lyrics_layer.opacity = 1.0
+        full_lyrics_layer.update()
+        await asyncio.sleep(0.18)
+        if 0 <= current_lyric_idx < len(full_lyrics_texts):
+            await activate_full_lyric_line(current_lyric_idx)
+        await _correct_scroll_to_active(animated=False)
+
+    async def close_full_lyrics(e=None):
+        nonlocal full_lyrics_visible
+        full_lyrics_visible = False
+        full_lyrics_layer.opacity = 0.0
+        full_lyrics_layer.update()
+        await asyncio.sleep(0.24)
+        if not full_lyrics_visible:
+            full_lyrics_layer.visible = False
+            full_lyrics_list.controls.clear()
+            full_lyrics_lines.clear()
+            full_lyrics_texts.clear()
+            full_lyrics_layer.update()
+
+    def on_header_tap(e=None):
+        if not lyrics_mode:
+            return
+        if not synced_lyrics:
+            show_toast("lyrics not ready brochacho", ft.Icons.LYRICS_ROUNDED, "#FFB84D")
+            return
+        page.run_task(open_full_lyrics)
+
+    async def full_lyrics_autoscroll_loop():
+        # reactive: re-measure every 350ms, correct if active line drifted from target
+        while True:
+            await asyncio.sleep(0.35)
+            if not full_lyrics_visible or not synced_lyrics:
+                continue
+            if full_lyrics_last_user_scroll and (time.perf_counter() - full_lyrics_last_user_scroll) < 3.0:
+                continue
+            await _correct_scroll_to_active(animated=True)
+
+    page.run_task(full_lyrics_autoscroll_loop)
 
     def open_queue_sheet(e):
         if not playlist:
@@ -2381,7 +3095,13 @@ def main(page: ft.Page):
                         horizontal_alignment=ft.CrossAxisAlignment.CENTER,
                         spacing=0,
                         controls=[
-                            ft.Container(content=header_slot, margin=ft.Margin.only(bottom=-12)),
+                            ft.Container(
+                                margin=ft.Margin.only(bottom=-12),
+                                content=ft.GestureDetector(
+                                    content=header_slot,
+                                    on_tap=on_header_tap,
+                                ),
+                            ),
                             swipe_detector,
                             ft.Container(content=bottom_player_cluster, margin=ft.Margin.only(top=-10)),
                         ],
@@ -2391,6 +3111,7 @@ def main(page: ft.Page):
             home_tap_zone,
             thumb_dock,
             home_screen_layer,
+            full_lyrics_layer,
             ft.Container(
                 top=14, left=20, right=20,
                 alignment=ft.Alignment.TOP_CENTER,
@@ -2400,24 +3121,78 @@ def main(page: ft.Page):
         ],
     )
 
+    async def maybe_guess_artist(idx, trk):
+        nonlocal main_target_texts
+        rec = prefs["artist_guesses"].get(trk["path"])
+        if rec and rec.get("state") == "notfound" and rec.get("v", 1) < GUESS_VERSION:
+            prefs["artist_guesses"].pop(trk["path"], None)
+            trk["artist_guess_done"] = False
+            rec = None
+        if rec:
+            trk["artist_guess_done"] = True
+            if rec["state"] == "rejected":
+                trk["artist"] = "Unknown Artist"
+                trk["artist_guess_rejected"] = True
+                trk["artist_guessed"] = False
+            elif rec["state"] == "notfound":
+                trk["artist_guessed"] = False
+            else:
+                trk["artist"] = rec["name"]
+                trk["artist_guessed"] = rec["state"] == "pending"
+            if idx == current_index:
+                sync_guess_ui()
+            return
+        a = (trk.get("artist") or "").strip().lower()
+        if a and a not in ("unknown artist", "unknown"):
+            trk["artist_guess_done"] = True
+            return
+        if trk.get("artist_guess_done"):
+            return
+        guessed = await asyncio.to_thread(guess_missing_artist, trk)
+        trk["artist_guess_done"] = True
+        if not guessed:
+            prefs["artist_guesses"][trk["path"]] = {"name": "", "state": "notfound", "v": GUESS_VERSION}
+            save_prefs()
+            if idx == current_index:
+                sync_guess_ui()
+            return
+        trk["artist"] = guessed
+        trk["artist_guessed"] = True
+        prefs["artist_guesses"][trk["path"]] = {"name": guessed, "state": "pending", "v": GUESS_VERSION}
+        save_prefs()
+        if idx == current_index:
+            artist_slot_a.value = guessed
+            artist_slot_b.value = guessed
+            main_target_texts = (trk["title"], guessed)
+            sync_guess_ui()
+            page.run_task(set_mini_texts, trk["title"], guessed, True)
+            if lyrics_mode:
+                page.run_task(load_current_lyrics)
+            show_toast(f"guessing artist: {guessed}", ft.Icons.HELP_OUTLINE_ROUNDED, trk["accent_color"])
+            page.update()
+        elif home_visible:
+            refresh_home_view()
+            home_screen_layer.update()
+
     async def background_cover_fetcher():
-        for idx, trk in enumerate(playlist):
+        if not playlist:
+            return
+        order = [current_index] + [i for i in range(len(playlist)) if i != current_index]
+        for idx in order:
+            trk = playlist[idx]
+            await maybe_guess_artist(idx, trk)
             if trk.get("needs_online_cover"):
                 updated = await asyncio.to_thread(resolve_missing_cover, trk)
                 if updated and idx == current_index:
                     refresh_slot_srcs()
-                    
                     bridge.publish_art(trk.get("cover_path"))
-                    
                     cover_src = trk.get("cover_path") or PLACEHOLDER_IMG
                     bg_blur_image.src = cover_src
                     accent = trk["accent_color"]
                     tint = trk["bg_tint"]
                     progress_slider.active_color = accent
                     play_squircle.bgcolor = accent
-                    vignette_overlay.gradient.colors = [f"#88{tint[1:]}", "#E60A0A0A", "#FF050505"]
-                    #queue_glass_inner.border = ft.Border.all(1, f"#55{accent[1:]}")
-                    #home_glass_inner.border = ft.Border.all(1, f"#55{accent[1:]}")
+                    vignette_overlay.gradient.colors = [f"#66{tint[1:]}", "#990A0A0A", "#F2050505"]
                     thumb_dock.border = ft.Border.all(1, get_border_color(accent))
                     sync_fav_icon()
                     sync_mini_player(update_text=False)
@@ -2432,7 +3207,7 @@ def main(page: ft.Page):
         if playlist or not music_path or not Path(music_path).exists():
             return
         try:
-            playlist = await asyncio.to_thread(scan_music_folder, music_path)
+            playlist = await asyncio.to_thread(scan_library, music_path)
         except Exception:
             return
         if playlist:
@@ -2444,6 +3219,7 @@ def main(page: ft.Page):
 
     page.add(background_stack)
     page.run_task(bass_visualizer_loop)
+    page.run_task(artist_shimmer_loop)
     if playlist:
         page.run_task(load_track, 0, False, True)
         page.run_task(background_cover_fetcher)

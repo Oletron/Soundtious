@@ -675,3 +675,144 @@ def fetch_lyrics(track: dict) -> tuple[list[tuple[int, str]], str]:
     if timed_out:
         return [], "TIMEOUT"
     return [], "NOT_FOUND"
+
+def _norm_meta(text: str) -> str:
+    text = (text or "").lower()
+    text = re.sub(r"[\(\[].*?[\)\]]", " ", text)
+    text = re.sub(r"[^a-zа-яё0-9]+", " ", text)
+    return re.sub(r"\s+", " ", text).strip()
+
+
+def _primary_artist_key(name: str) -> str:
+    raw = (name or "").lower()
+    part = re.split(r",|&|\bfeat\.?\b|\bft\.?\b|\bx\b", raw)[0].strip()
+    if not part:
+        part = raw
+    if any("\u0400" <= c <= "\u04ff" for c in part):
+        part = _to_latin(part)
+    return _norm_meta(part)
+
+
+_GUESS_JUNK_RE = re.compile(
+    r"\b(karaoke|instrumental|tribute|originally performed|cover version|ringtone|"
+    r"slowed|sped up|speed up|reverb|nightcore|8d|remix|cover|live)\b",
+    re.IGNORECASE,
+)
+
+
+def guess_missing_artist(track: dict) -> str | None:
+    """Догадка по названию: голосуют iTunes (RU+US), Deezer и Yandex.
+    Голос каждого совпадения весит по рангу выдачи (оригинал обычно выше каверов),
+    на источник+запрос берётся лучший ранг артиста (чтобы кавер-версии не множили голоса).
+    Для кириллицы Yandex — основной источник, iTunes вторичен (оригиналов РФ там мало).
+    Принимаем единственного кандидата или лидера с весом >=2 и перевесом >=1.5x
+    над ближайшим преследователем (абсолютная доля не годится: каверы размывают её)."""
+    artist = (track.get("artist") or "").strip().lower()
+    if artist and artist not in ("unknown artist", "unknown"):
+        return None
+    title = track.get("title") or ""
+    clean = re.sub(r"^\d+[\s.\-_]+", "", title).strip()
+    clean = re.sub(r"[\(\[].*?[\)\]]", "", clean)
+    clean = re.sub(r"\b(feat|ft)\.?\s.*$", "", clean, flags=re.IGNORECASE)
+    clean = clean.replace("&", " ")
+    clean = re.sub(r"\s+", " ", clean).strip()
+    target = _norm_meta(clean)
+    if len(target) < 3 or target.isdigit():
+        return None
+
+    headers = dict(BASE_HEADERS)
+    queries = [clean]
+    if any("\u0400" <= c <= "\u04ff" for c in clean):
+        lat = _to_latin(clean)
+        if lat and lat not in queries:
+            queries.append(lat)
+
+    votes: dict[str, float] = {}
+    names: dict[str, dict[str, float]] = {}
+
+    def consider(a_name: str, t_name: str, rank: int, base: float, local: dict):
+        if not a_name or _norm_meta(t_name) != target:
+            return
+        meta = f"{t_name} {a_name}"
+        if any(m.lower() not in target for m in _GUESS_JUNK_RE.findall(meta)):
+            return
+        key = _primary_artist_key(a_name)
+        if not key or key in ("various artists", "unknown artist", "unknown"):
+            return
+        weight = base / (1 + rank)
+        prev = local.get(key)
+        if prev is None or weight > prev[0]:
+            local[key] = (weight, a_name)
+
+    def merge(local: dict):
+        for key, (weight, a_name) in local.items():
+            votes[key] = votes.get(key, 0.0) + weight
+            bucket = names.setdefault(key, {})
+            bucket[a_name] = bucket.get(a_name, 0.0) + weight
+
+    def lead() -> tuple[float, float]:
+        ordered = sorted(votes.values(), reverse=True)
+        top = ordered[0] if ordered else 0.0
+        second = ordered[1] if len(ordered) > 1 else 0.0
+        return top, second
+
+    for q in queries:
+        has_cyr = any("\u0400" <= c <= "\u04ff" for c in q)
+        itunes_base = 0.5 if has_cyr else 1.0
+        for country, lang in ((("ru", "ru_ru"), ("us", None)) if has_cyr else (("us", None),)):
+            local: dict = {}
+            try:
+                params = {"term": q, "media": "music", "entity": "song", "limit": 25, "country": country}
+                if lang:
+                    params["lang"] = lang
+                url = "https://itunes.apple.com/search?" + urllib.parse.urlencode(params)
+                req = urllib.request.Request(url, headers=headers)
+                with urllib.request.urlopen(req, timeout=5) as resp:
+                    data = json.loads(resp.read().decode("utf-8"))
+                for rank, item in enumerate(data.get("results", [])):
+                    consider(item.get("artistName") or "", item.get("trackName") or "", rank, itunes_base, local)
+            except Exception:
+                pass
+            merge(local)
+        local = {}
+        try:
+            params = urllib.parse.urlencode({"q": f'track:"{q}"', "limit": 30})
+            req = urllib.request.Request(f"https://api.deezer.com/search?{params}", headers=headers)
+            with urllib.request.urlopen(req, timeout=5) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+            for rank, item in enumerate(data.get("data", [])):
+                consider((item.get("artist") or {}).get("name") or "", item.get("title") or "", rank, 1.0, local)
+        except Exception:
+            pass
+        merge(local)
+        local = {}
+        try:
+            params = urllib.parse.urlencode({"text": q, "type": "track", "page": 0})
+            req = urllib.request.Request(
+                f"https://api.music.yandex.net/search?{params}",
+                headers={**headers, "Accept": "application/json"},
+            )
+            with urllib.request.urlopen(req, timeout=5) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+            tracks = ((data.get("result") or {}).get("tracks") or {}).get("results") or []
+            yandex_base = 2.0 if has_cyr else 1.0
+            for rank, t in enumerate(tracks[:12]):
+                a_list = t.get("artists") or []
+                if a_list:
+                    consider(a_list[0].get("name") or "", t.get("title") or "", rank, yandex_base, local)
+        except Exception:
+            pass
+        merge(local)
+        top, second = lead()
+        if top >= 2 and top >= 2 * second:
+            break
+
+    if not votes:
+        return None
+    winner = max(votes, key=votes.get)
+    w = votes[winner]
+    _, second = lead()
+    if len(votes) == 1 or (w >= 2 and w >= 1.5 * second):
+        bucket = names[winner]
+        return max(bucket, key=bucket.get)
+    return None
