@@ -1340,6 +1340,7 @@ def main(page: ft.Page):
                         glow_orb_blue.update()
                         glow_orb_cyan.update()
                     else:
+                        #a
                         tgt_h_scale_blue = 1.0 + (energy * 0.3)
                         tgt_h_op_blue = min(0.95, 0.45 + (energy * 0.50))
                         tgt_h_scale_cyan = 1.0 + (energy * 0.28)
